@@ -10,7 +10,7 @@
    (name guix)
    (url "https://git.guix.gnu.org/guix.git")
    (branch "master")
-   (commit "a0440f3422ce07055065c62d7de38ed5395bb960")
+   (commit "f511dbeb4e66aedffe9e95363bf420bae0ece109")
    (introduction
     (channel-introduction
      (version 0)
@@ -20,7 +20,7 @@
    (name nonguix)
    (url "https://gitlab.com/nonguix/nonguix")
    (branch "master")
-   (commit "b43c57d9bd65601f90ff7b990767c843cefb0f8a")
+   (commit "2bd10bd1021455050cd0889e265ed715b9c872d6")
    (introduction
     (channel-introduction
      (version 0)
