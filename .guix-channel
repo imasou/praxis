@@ -27,8 +27,8 @@
      (commit "897c1a470da759236cc11798f4e0a5f7d4d59fbc")
      (signer "2A39 3FFF 68F4 EF7A 3D29  12AF 6F51 20A0 22FB B2D5"))))
   ;; This one has no signatures to check; the commit fixes its content.
-  (channel                              ;glasses, stream
+  (channel                              ;glasses, stream, kernels
    (name imasou)
    (url "https://github.com/imasou/guix-channel")
    (branch "main")
-   (commit "80d5db4b9316b5df2586f3b19326cbb1dbfa8d7c"))))
+   (commit "54dde8f36fbcdb778e18d9fe9cb71dcec62f6b12"))))

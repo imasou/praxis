@@ -22,8 +22,10 @@
   #:use-module (gnu services pm)                  ;power-profiles-daemon
   #:use-module (gnu services sddm)
   #:use-module (gnu services shepherd)
+  #:use-module (gnu services sysctl)
   #:use-module (gnu services xorg)                ;startx-command-service-type
   #:use-module (gnu system shadow)                ;default-skeletons
+  #:use-module ((imasou packages linux) #:select (linux-cachyos linux-hardened))
   #:use-module (nongnu packages linux)            ;kernels, linux-firmware
   #:use-module (nongnu packages nvidia)           ;nvda
   #:use-module (nongnu system linux-initrd)       ;microcode-initrd
@@ -254,6 +256,8 @@ installer writes.  See examples/config.scm."
       ("linux-lts" linux-lts)
       ("linux" linux)
       ("linux-6.12" linux-6.12)
+      ("linux-cachyos" linux-cachyos)
+      ("linux-hardened" linux-hardened)
       ("linux-libre-lts" linux-libre-lts)))
 
   (define (feature? name)
@@ -403,6 +407,13 @@ installer writes.  See examples/config.scm."
                           (size "8G")
                           (compression-algorithm 'zstd)
                           (priority 100))))
+         '())
+     ;; Steam's containers need user namespaces, which linux-hardened leaves to
+     ;; root by default.
+     (if (and (feature? "gaming")
+              (string=? "linux-hardened" (setting 'kernel "linux-lts")))
+         (list (simple-service 'user-namespaces sysctl-service-type
+                               '(("kernel.unprivileged_userns_clone" . "1"))))
          '())
      (if (feature? "ssh")
          (list (service openssh-service-type

@@ -14,7 +14,8 @@
    (desktop . "glasses")                ;see %desktops in (praxis system)
    (login-screen . "lightdm")           ;or "gdm", "sddm", "tuigreet", "none"
    (kernel . "linux-lts")               ;or "linux", "linux-6.12",
-                                        ;"linux-libre-lts"
+                                        ;"linux-libre-lts", "linux-cachyos",
+                                        ;"linux-hardened"
    (graphics . "nvidia")                ;or "nvidia-open", "mesa"
    (audio . "pipewire")                 ;or "pulseaudio", "none"
    ;; Any of bluetooth, printing, firewall, power, zram, ssh, fonts, gaming,

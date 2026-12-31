@@ -157,7 +157,8 @@ write_configuration() { # settings file luks-uuid root-uuid esp-uuid
 ;;   sudo guix system reconfigure /etc/config.scm
 ;;
 ;; Possible settings:
-;;   kernel        "linux-lts", "linux", "linux-6.12", "linux-libre-lts"
+;;   kernel        "linux-lts", "linux", "linux-6.12", "linux-libre-lts",
+;;                 "linux-cachyos", "linux-hardened"
 ;;   graphics      "nvidia", "nvidia-open", "mesa"
 ;;   audio         "pipewire", "pulseaudio", "none"
 ;;   login-screen  "gdm", "sddm", "lightdm", "tuigreet", "none"
