@@ -168,6 +168,7 @@ write_configuration() { # settings file luks-uuid root-uuid esp-uuid
 ;;   features      bluetooth, printing, firewall, power, zram, ssh, fonts, gaming,
 ;;                 cleanup (of versions older than a month), snapshots
 ;;   packages      programs for all users; see \`guix search'
+;;   pools         names of other ZFS pools to import at boot
 ;;
 ;; To change anything else, name the system below and inherit from it:
 ;;
@@ -373,16 +374,19 @@ unfinished_partition() {
 
 # Mount the disks of an interrupted installation again.
 reopen_disks() {
-  local device passphrase esp
+  local attempt device passphrase esp
   device=$(unfinished_partition)
   [[ -n $device ]] || die "found no interrupted installation"
   # After a failed attempt, they can still be mounted.
   release_disks || die "$MNT is in use; restart and try again"
   if cryptsetup isLuks "$device"; then
     if [[ ! -e /dev/mapper/$MAPPED ]]; then
-      read -rsp "Disk passphrase: " passphrase; echo
-      printf %s "$passphrase" | cryptsetup open --type luks --allow-discards \
-        --key-file - "$device" "$MAPPED"
+      for attempt in 1 2 3; do
+        read -rsp "Disk passphrase: " passphrase; echo
+        ! printf %s "$passphrase" | cryptsetup open --type luks --allow-discards \
+          --key-file - "$device" "$MAPPED" || break
+        [[ $attempt -lt 3 ]] || die "could not open $device"
+      done
     fi
     device=/dev/mapper/$MAPPED
   fi
@@ -492,7 +496,7 @@ nothing is lost: finished downloads are kept.
 EOF
       read -rp "Try again, open a shell first, or quit? [Try/shell/quit]: " answer || answer=quit
     fi
-    case $answer in
+    case ${answer,,} in
       s*) echo "Type 'exit' to return here."; bash -l || true ;;
       q*)
         release_disks || true
@@ -509,7 +513,8 @@ clean_up() {
 }
 
 finish() {
-  local answer
+  local answer unlock=''
+  [[ ! -e $MNT/key-file.cpio ]] || unlock=" and enter the disk passphrase"
   rm -rf "$MNT/tmp/guix-inst"
   if [[ -z $UNATTENDED && -e $MNT/etc/zfs/key ]]; then
     step "Saving the key of the ZFS pools"
@@ -524,7 +529,7 @@ finish() {
 
   cat <<EOF
 
-Done.  Restart with \`reboot', remove the USB stick and enter the disk passphrase.
+Done.  Restart with \`reboot', remove the USB stick$unlock.
 Then log in with your user name and password.
 
 To save the key of encrypted ZFS pools later, run \`sudo praxis save-key\`.
@@ -562,8 +567,8 @@ main() {
     # The live system runs from RAM: the secrets do not reach a disk.
     WORK=$(mktemp -d)
     trap clean_up EXIT
-    guix repl -- "$REPO/installer/menu.scm" "$WORK" "${menu[@]}" \
-      || die "stopped before changing any disk"
+    guix repl -L "$REPO/modules" -- "$REPO/installer/menu.scm" "$WORK" "${menu[@]}" \
+      || die "stopped before installing"
     check_servers \
       || die "cannot reach the download servers; no disk was changed. Check the network and try again"
     if [[ -e $OFFLINE ]]; then

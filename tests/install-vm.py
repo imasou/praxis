@@ -314,7 +314,19 @@ def install_whole_disk(*arguments):
              "test ${PIPESTATUS[0]} = 0", 3 * 3600)
     live.run("lsblk -nro PARTLABEL | grep guix-root")
     live.run("cryptsetup luksDump /dev/vda2 | grep argon2id")
+    # Make the first try to create the pool "ssd" fail.
+    live.run(f"echo '{PASSPHRASE}' | cryptsetup open /dev/vda2 again && "
+             "mount /dev/mapper/again /mnt && "
+             "sed -i '/^set -e/a [ -e /var/failed-once ] || "
+             "{ touch /var/failed-once; exit 1; }' /mnt/etc/zfs/create-ssd && "
+             "umount /mnt && cryptsetup close again", 300)
     live.restart()
+
+    # The next start has to try again, though /ssd/home is there by now.
+    system = scenario.boot("pool-failed", PASSPHRASE)
+    system.run("test -e /etc/zfs/create-ssd")
+    system.run("test $(findmnt -no FSTYPE /home) = ext4")
+    system.restart()
 
     for name in "first-boot", "second-boot":
         system = scenario.boot(name, PASSPHRASE)
@@ -349,6 +361,7 @@ def install_whole_disk(*arguments):
     system.process.wait()
     system = scenario.boot("without-pool", PASSPHRASE)
     system.run("test $(findmnt -no FSTYPE /home) = ext4")
+    system.run("grep kept /storage/file")   # after a power cut
     system.run("herd status")
     system.restart()
 
@@ -384,6 +397,9 @@ def install_beside(*arguments):
     system.run(f"pgrep -u {USER} -x glasses && pgrep -u {USER} -x stream")
     # Glasses writes its settings when it first starts.
     system.run(f"test -w /home/{USER}/.config/glasses/config.scm")
+    # The X server can read the keyboard, without the "input" group.
+    system.run(f"cat /tmp/startx.log /home/{USER}/.local/share/xorg/*.log "
+               "/var/log/X*.log 2>/dev/null | grep 'Adding extended input device'")
     system.restart()
 
 

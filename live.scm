@@ -47,7 +47,8 @@
       (commit (channel-commit (repository->guix-channel directory))))))
 
 ;; The Guix of the ISO.  Having all channels, it can install the system without
-;; downloading them.  The Guix running now has already authenticated the others.
+;; downloading them.  It does not check their signatures again: `guix pull' on
+;; your machine does, and the builds on GitHub check new pins in their own job.
 (define guix-with-channels
   (package
     (inherit (guix-for-channels (current-channels)))
