@@ -17,7 +17,8 @@
 
 (define %directory (current-source-directory))
 (add-to-load-path %directory)
-(use-modules (offline closure))
+(use-modules (installer choices)
+             (offline closure))
 
 ;; The addresses of what the fixed-output derivation DRV downloads.
 (define (derivation-urls drv)
@@ -30,23 +31,7 @@
 (define (repository-file name)
   (string-append %directory "/" name))
 
-(define installer
-  ;; Load the lists of choices without starting the installer.
-  (let ((module (make-fresh-user-module)))
-    (setenv "INSTALLER_TEST" "1")
-    (save-module-excursion
-     (lambda ()
-       (set-current-module module)
-       (primitive-load (repository-file "installer/menu.scm"))))
-    (unsetenv "INSTALLER_TEST")
-    module))
-
-(define (choices name)
-  (map car (module-ref installer name)))
-
-;; Steam may not be shared, and needs the Internet anyway.
-(define %features
-  (delete "gaming" (choices '%features)))
+(define %features (offline-choices "feature"))
 
 ;; Two samples that differ in every answer.  Their last item is the Guix profile,
 ;; of which only the difference matters.
@@ -113,10 +98,10 @@
 ;; each.  No pair shares both a desktop and the graphics: a desktop must be there
 ;; without its grafts, which differ between graphics drivers.
 (define %samples
-  (let ((others `((login-screen ,@(choices '%login-screens))
-                  (audio ,@(choices '%audio))
+  (let ((others `((login-screen ,@(offline-choices "login-screen"))
+                  (audio ,@(offline-choices "audio"))
                   (features ,@(map list %features))
-                  (root-type ,@(choices '%root-types))
+                  (root-type ,@(offline-choices "root-type"))
                   (luks "33333333-3333-3333-3333-333333333333" #f)
                   (home-pool? #t #f)
                   (storage-pool? #t #f)
@@ -127,15 +112,14 @@
          `(()
            ,@(map (lambda (graphics)
                     `((graphics . ,graphics)))
-                  (choices '%graphics))
+                  (offline-choices "graphics"))
            ,@(map (lambda (kernel)
                     `((kernel . ,kernel)
                       ;; This one does not work with the NVIDIA driver.
                       ,@(if (string=? "linux-libre-lts" kernel)
                             '((graphics . "mesa"))
                             '())))
-                  (lset-difference string=? (choices '%kernels)
-                                   (choices '%compiled-kernels)))
+                  (offline-choices "kernel"))
            ,@(map (lambda (desktop index)
                     `((desktop . ,desktop)
                       ,@(map (match-lambda
@@ -145,8 +129,8 @@
                                                 (modulo index
                                                         (length values))))))
                              others)))
-                  (choices '%desktops)
-                  (iota (length (choices '%desktops))))))))
+                  (offline-choices "desktop")
+                  (iota (length (offline-choices "desktop"))))))))
 
 (define-values (%items %provided %references)
   (with-store store

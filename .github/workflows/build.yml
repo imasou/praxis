@@ -7,12 +7,12 @@ name: Build
 on:
   push:
     branches: [main]
-    paths: ['**.scm', .guix-channel, install.sh, 'tests/**', '.github/**',
+    paths: ['**.scm', .guix-channel, install.sh, 'installer/**', 'tests/**', '.github/**',
             '!zfs-root/**', '!.github/workflows/zfs-root.yml',
             '!modules/praxis/zfs-root.scm',
             '!modules/gnu/bootloader/boot-partition.scm']
   pull_request:
-    paths: ['**.scm', .guix-channel, install.sh, 'tests/**', '.github/**',
+    paths: ['**.scm', .guix-channel, install.sh, 'installer/**', 'tests/**', '.github/**',
             '!zfs-root/**', '!.github/workflows/zfs-root.yml',
             '!modules/praxis/zfs-root.scm',
             '!modules/gnu/bootloader/boot-partition.scm']
@@ -169,9 +169,9 @@ jobs:
         run: |
           "$(guix build shellcheck)/bin/shellcheck" install.sh modules/praxis/*.sh netboot/*.sh \
             tests/*.sh
-          INSTALLER_DATA=$(guix build -f installer/data.scm)
+          INSTALLER_DATA=$(guix build -L modules -f installer/data.scm)
           export INSTALLER_DATA
-          guix repl -L modules -- tests/menu.scm
+          python3 tests/menu.py
       - name: Build
         # Guix's builder of the manual database sometimes crashes: try again if a
         # builder was ended by a signal, but not if it reported an error.

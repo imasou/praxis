@@ -30,6 +30,7 @@ SERVERS="https://bordeaux.guix.gnu.org https://ci.guix.gnu.org"
 NONGUIX_SERVER=https://substitutes.nonguix.org
 URL=https://github.com/imasou/praxis
 OFFLINE=/etc/praxis-offline              # only on the offline ISO
+MENU=/etc/praxis-installer/menu          # built from installer/menu
 
 die() { echo "error: $*" >&2; exit 1; }
 step() { printf '\n\033[1m==> %s\033[0m\n' "$*"; }
@@ -53,13 +54,14 @@ stable_name() {
 check_machine() {
   local cmd
   [[ $EUID -eq 0 ]] || die "run as root"
-  for cmd in cryptsetup cpio dialog parted mkfs.fat mkfs.ext4 mkfs.btrfs wipefs \
+  for cmd in cryptsetup cpio parted mkfs.fat mkfs.ext4 mkfs.btrfs wipefs \
     blkid lsblk unshare guix herd; do
     command -v "$cmd" >/dev/null || die "'$cmd' not found; boot the live ISO (INSTALL.md)"
   done
   # Without its channels, Guix would have to download them, which often fails.
   [[ $(guix describe 2>/dev/null) == *praxis* ]] \
     || die "this Guix lacks the praxis channel; boot the live ISO (INSTALL.md)"
+  [[ -x $MENU ]] || die "'$MENU' not found; boot the live ISO (INSTALL.md)"
   [[ -d /sys/firmware/efi ]] || die "not booted in UEFI mode"
 }
 
@@ -567,8 +569,7 @@ main() {
     # The live system runs from RAM: the secrets do not reach a disk.
     WORK=$(mktemp -d)
     trap clean_up EXIT
-    guix repl -L "$REPO/modules" -- "$REPO/installer/menu.scm" "$WORK" "${menu[@]}" \
-      || die "stopped before installing"
+    "$MENU" "${menu[@]}" "$WORK" || die "stopped before installing"
     check_servers \
       || die "cannot reach the download servers; no disk was changed. Check the network and try again"
     if [[ -e $OFFLINE ]]; then
