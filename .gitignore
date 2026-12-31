@@ -11,3 +11,5 @@ handoff.md
 
 # Built by hand; the ISO builds its own
 installer/menu/menu
+installer/menu/*.[do]
+.blue-store/
