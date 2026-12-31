@@ -15,7 +15,6 @@
              (gnu packages bash)
              (gnu packages cpio)
              (gnu packages linux)               ;kbd
-             (gnu packages ncurses)             ;dialog
              (gnu packages package-management)  ;guix-for-channels
              (gnu system install)               ;installation-os
              (guix channels)
@@ -94,7 +93,7 @@ exec bash --login"))))
   (inherit installation-os)
   (kernel linux-lts)
   (firmware (cons linux-firmware (operating-system-firmware installation-os)))
-  (packages (cons* cpio dialog kbd
+  (packages (cons* cpio kbd
                    (operating-system-packages installation-os)))
   (services
    (cons* (service mingetty-service-type
@@ -120,7 +119,7 @@ exec bash --login"))))
                                             (not (or (string-suffix? "/.git" file)
                                                      (eq? 'symlink
                                                           (stat:type stat)))))))
-                            ;; The lists that the installer offers.
+                            ;; The menu of the installer, and its lists.
                             ("praxis-installer"
                              ,(primitive-load
                                (string-append (current-source-directory)

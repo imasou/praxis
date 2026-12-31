@@ -4,7 +4,8 @@
 
 Usage: install-vm.py ISO OVMF_CODE OVMF_VARS WORK-DIRECTORY SCENARIO...
 
-whole-disk  Run install.sh on one system disk and two storage disks, with strong
+whole-disk  Fill in the menu on the console, without installing.  Then run
+            install.sh on one system disk and two storage disks, with strong
             encryption, ZFS and the newest kernel.  Cut the power during the
             installation and continue it, boot the installed system, and check its
             users and file systems.  Then check that it still boots without the
@@ -41,7 +42,7 @@ SERIAL_SHELL = "bash -l </dev/ttyS0 >/dev/ttyS0 2>&1"
 INSTALL = "/etc/praxis/install.sh"
 TESTS = "/etc/praxis/tests"
 KEYS = {" ": "spc", "\n": "ret", "/": "slash", "-": "minus", ".": "dot",
-        '"': "shift-apostrophe",
+        '"': "shift-apostrophe", "=": "equal",
         ">": "shift-dot", "<": "shift-comma", "&": "shift-7", ";": "semicolon",
         ":": "shift-semicolon"}
 
@@ -177,6 +178,11 @@ class Machine:
             raise RuntimeError(f"{command!r} failed")
         return output
 
+    def wait_for_text(self, text, timeout=60):
+        """Wait until the first console shows TEXT."""
+        self.run(f"for i in $(seq {timeout}); do grep -aqF '{text}' /dev/vcs1 && "
+                 f"break; sleep 1; done; grep -aqF '{text}' /dev/vcs1", timeout + 60)
+
     def restart(self):
         """Restart the system, which ends QEMU because of '-no-reboot'."""
         self.serial.sendall(b"sync; herd stop root\n")
@@ -293,11 +299,51 @@ def check_praxis_command(system):
     system.run("praxis clean 2>&1 | tail -n 20; test -e /var/lib/praxis/clean", 900)
 
 
+def use_menu(live):
+    """Change some answers in the menu, and check them without installing."""
+    live.press("ctrl", "alt", "f1")
+    live.wait_for_text("Nothing is erased")
+    live.press("esc")
+    live.wait_for_text("Nothing has been changed")
+    live.type("quit\n")
+    live.wait_for_text("To run the installer again")
+    live.type(f"clear; {INSTALL} --dry-run --answers={TESTS}/answers.scm "
+              f"--credentials={TESTS}/credentials.scm\n")
+    for entry, title, answer, result in (
+            ("host", "Name of this computer", None, "menu-host"),
+            ("time", "Type a city", "berlin", "Europe/Berlin"),
+            ("lang", "Language and country", "frfr", "fr_FR.utf8"),
+            ("packages", "Programs for all users", "", "htop"),
+            ("keyb", "Type the name", "de nodead", "de nodeadkeys")):
+        live.wait_for_text("Nothing is erased")
+        live.type(f"{entry}\n")
+        live.wait_for_text(title)
+        if answer is None:              # the field has the old name
+            live.press("ctrl", "u")
+            live.type("menu-host")
+        else:
+            live.type(answer)
+        live.screenshot()
+        live.type("\n")
+        live.wait_for_text(result)
+    # The console has the new layout.
+    live.run("dumpkeys < /dev/tty1 | grep -qiE 'adiaeresis|U\\+00e4'")
+    live.screenshot()
+    live.type("install\n")
+    live.wait_for_text("All data here will be lost")
+    live.screenshot()
+    live.type("erase\n")
+    live.wait_for_text("Dry run: this would be installed", 1200)
+    for text in "SYSTEM_DISK=/dev/vda", '"menu-host"', '"de" "nodeadkeys"':
+        live.wait_for_text(text)
+    live.press("ctrl", "alt", "f3")
+
+
 def install_whole_disk(*arguments):
     """Encrypted, with ZFS, on empty disks, with a power cut."""
     scenario = Scenario(*arguments, ("80G", "10G", "10G"))
     live = scenario.boot_live("live")
-    live.run(f"{INSTALL} --dry-run {options('answers')} 2>&1", 1200)
+    use_menu(live)
     live.run("test -z \"$(lsblk -nro FSTYPE /dev/vda | tr -d '[:space:]')\"")
     live.run(f"(({INSTALL} {options('answers')} > /root/install.log 2>&1; "
              "touch /root/ended) &)")

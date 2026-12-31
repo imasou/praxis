@@ -1,7 +1,7 @@
 ;;; SPDX-License-Identifier: GPL-3.0-or-later
 ;;;
 ;;; The desktops that /etc/config.scm and the installer offer.  (praxis system),
-;;; (praxis home) and installer/menu.scm read this table, so it holds only
+;;; (praxis home) and installer/choices.scm read this table, so it holds only
 ;;; strings: nothing here may look up a package.
 
 (define-module (praxis desktops)

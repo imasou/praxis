@@ -187,6 +187,7 @@ Get the live ISO, boot it, and follow the menu. See [INSTALL.md](INSTALL.md).
 | `modules/praxis/` | The system and the home environment |
 | `examples/` | Example of `/etc/config.scm` |
 | `install.sh`, `installer/` | Installer, started by the live ISO |
+| `installer/menu/` | Its menu: one static C program without other libraries |
 | `live.scm` | Live ISO with the installer and all channels built in |
 | `netboot.scm`, `netboot/` | Small ISO that loads the live ISO over the network |
 | `offline.scm`, `offline/` | Live ISO that installs without a network |

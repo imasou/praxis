@@ -27,7 +27,9 @@ download servers, and you have typed `erase`.
 2. **Boot it in UEFI mode**, with Secure Boot turned off. The installer appears
    on the first console. To start it again, run
    `/etc/praxis/install.sh`; Ctrl+Alt+F3 opens another shell.
-3. **Fill in the menu**, in any order:
+3. **Fill in the menu**, in any order. Type to search in the menu and in every
+   list: a few letters are enough, such as `nyork` for `America/New_York`. Enter
+   chooses, Esc goes back, and Tab selects where you can choose several:
 
    | Entry | Notes |
    |-------|-------|
