@@ -22,7 +22,7 @@ RESULTS = {"success": "✅ Passed", "failure": "❌ Failed",
            "cancelled": "⚪ Cancelled", "skipped": "⚪ Skipped"}
 JOBS = {"channels": "Guix and channels", "system": "System",
         "home": "Home environment", "live ISO": "Live and netboot ISO",
-        "offline ISO": "Offline ISO"}
+        "offline ISO": "Offline ISO", "signatures": "Signatures"}
 ARTIFACTS = {"live-iso": "Regular installer: downloads the system while installing",
              "netboot-iso": "Small installer: loads the live ISO over a wired network",
              "offline-iso": "Installer that needs no network",
@@ -98,7 +98,7 @@ def main():
     artifacts = api(f"actions/runs/{RUN}/artifacts?per_page=100")["artifacts"]
     commit = os.environ.get("COMMIT") or os.environ["GITHUB_SHA"]
 
-    passed = all(job["conclusion"] == "success" for job in jobs)
+    passed = bool(jobs) and all(job["conclusion"] == "success" for job in jobs)
     print(f"# {'✅ Build passed' if passed else '❌ Build did not pass'}\n")
     print(f"Commit [`{commit[:7]}`]({SITE}/commit/{commit})\n")
 

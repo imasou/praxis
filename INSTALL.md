@@ -16,8 +16,8 @@ download servers, and you have typed `erase`.
    finished run. Or build it on a Guix machine:
    ```bash
    guix pull -C channels.scm
-   guix system image -t iso9660 -L modules live.scm        # or offline.scm
-   guix build -L modules -f netboot.scm
+   guix system image -t iso9660 --root=live.iso -L modules live.scm    # or offline.scm
+   guix build -L modules -f netboot.scm --root=netboot.iso
    ```
    Unzip the download, find the USB stick with `lsblk -o NAME,SIZE,MODEL`, and
    write the ISO to it. **This wipes the stick.**
@@ -127,9 +127,12 @@ See the [disk layout](README.md#disk-layout) for what the installer creates.
 
 ## Adding a disk later
 
-Create an encrypted pool on it with the same key. The system imports and mounts
-every pool at boot, so `/etc/config.scm` needs no change. With strong
-encryption, use `keyformat=raw` and `/etc/zfs/key` instead:
+Create an encrypted pool on it with the same key. With strong encryption, use
+`keyformat=raw` and `/etc/zfs/key` instead. Without encryption, leave out the
+three `encryption`, `keyformat` and `keylocation` options.
+
+The system needs ZFS to create the pool, so it must already have one, for `/home`
+or `/storage`.
 
 ```bash
 sudo zpool create -o ashift=12 -o autotrim=on \
@@ -140,14 +143,18 @@ sudo zpool create -o ashift=12 -o autotrim=on \
 sudo chown "$USER" /games
 ```
 
+Then name the pool in the settings of `/etc/config.scm`, as `(pools "games")`, and
+reconfigure. The system imports only `ssd`, `storage` and the pools named there.
+
 ## Recovery
 
-If a pool is missing after boot, log in as `root` and see what ZFS reports:
+If a pool is missing after boot, log in as an administrator and see what ZFS
+reports:
 
 ```bash
-herd status zfs
-zpool import
-zpool status
+sudo herd status zfs
+sudo zpool import
+sudo zpool status
 ```
 
 To open the system partition from the live ISO:

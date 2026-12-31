@@ -21,6 +21,7 @@ concurrency: update
 jobs:
   update:
     runs-on: ubuntu-24.04
+    timeout-minutes: 30
     env:
       BRANCH: automatic-update
       GH_TOKEN: ${{ github.token }}

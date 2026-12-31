@@ -9,19 +9,9 @@
   #:use-module (gnu home services sound)        ;home-pipewire-service-type
   #:use-module (gnu services)
   #:use-module (guix gexp)
+  #:use-module (praxis desktops)
   #:export (praxis-home-services
             home-configuration-file))
-
-;; What `startx' runs when there is no login screen.
-(define (desktop-session desktop)
-  (or (assoc-ref '(("glasses" . "glasses-session")
-                   ("i3" . "i3") ("awesome" . "awesome") ("bspwm" . "bspwm")
-                   ("openbox" . "openbox-session") ("qtile" . "qtile start")
-                   ("xfce" . "startxfce4") ("mate" . "mate-session")
-                   ("lxqt" . "startlxqt") ("plasma" . "startplasma-x11")
-                   ("enlightenment" . "enlightenment_start"))
-                 desktop)
-      "alacritty"))
 
 ;; Programs are in (praxis system).  There, the NVIDIA driver replaces Mesa in
 ;; the whole system at once.  A home environment with its own replacement makes

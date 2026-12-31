@@ -42,6 +42,7 @@ jobs:
   # Cached until the pinned commits in .guix-channel change.
   channels:
     runs-on: ubuntu-24.04
+    timeout-minutes: 90
     outputs:
       key: ${{ steps.key.outputs.key }}
       builds: ${{ steps.builds.outputs.builds }}
@@ -126,6 +127,8 @@ jobs:
   build:
     needs: channels
     runs-on: ubuntu-24.04
+    # Runs by hand also compress the offline ISO and install in virtual machines.
+    timeout-minutes: ${{ github.event_name == 'workflow_dispatch' && 330 || 150 }}
     strategy:
       fail-fast: false
       matrix:
@@ -168,7 +171,7 @@ jobs:
             tests/*.sh
           INSTALLER_DATA=$(guix build -f installer/data.scm)
           export INSTALLER_DATA
-          guix repl -- tests/menu.scm
+          guix repl -L modules -- tests/menu.scm
       - name: Build
         # Guix's builder of the manual database sometimes crashes: try again if a
         # builder was ended by a signal, but not if it reported an error.
@@ -315,6 +318,7 @@ jobs:
     needs: build                        # all of them, and their tests, passed
     if: inputs.release
     runs-on: ubuntu-24.04
+    timeout-minutes: 60
     permissions:
       contents: write                   # create the release
     steps:
@@ -346,11 +350,47 @@ jobs:
           gh release create "iso-$GITHUB_RUN_NUMBER" --target "$GITHUB_SHA" \
             --title "Installer ISOs $GITHUB_RUN_NUMBER" --notes-file ../notes.md -- *
 
+  # The builds skip the signature checks, which need the whole history.  Check
+  # them when the pinned commits change.
+  signatures:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          fetch-depth: 2
+      - name: Look for new pins
+        id: pins
+        env:
+          EVENT: ${{ github.event_name }}
+          BEFORE: ${{ github.event.before }}
+        run: |
+          set -euo pipefail
+          case $EVENT in
+            pull_request) base=HEAD^1 ;;
+            push) base=$BEFORE
+                  git fetch --quiet --depth=1 origin "$base" || base= ;;
+            *) base= ;;
+          esac
+          changed=true
+          if [[ -n $base ]] && git diff --quiet "$base" HEAD -- \
+               .guix-channel .github/authenticate.scm; then
+            changed=false
+          fi
+          echo "changed=$changed" >> "$GITHUB_OUTPUT"
+      - name: Install Guix
+        if: steps.pins.outputs.changed == 'true'
+        run: .github/setup-guix.sh
+      - name: Check the signatures of the pinned commits
+        if: steps.pins.outputs.changed == 'true'
+        run: guix repl -- .github/authenticate.scm
+
   # Show the results, downloads and versions on the page of the run.
   summary:
     needs: [channels, build]
     if: always()
     runs-on: ubuntu-24.04
+    timeout-minutes: 10
     permissions:
       actions: read                     # list the jobs and artifacts
       contents: read

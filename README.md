@@ -51,6 +51,11 @@ Until then, the system sets up only the sound server and `~/.xinitrc` for the us
 Files that Guix Home creates are read-only. For settings that you change often, use
 `symlink-to`, as shown in the file, or leave them out.
 
+### Remote login
+
+With the SSH feature, the system accepts keys only, no passwords. Put the public
+key of the other computer in `~/.ssh/authorized_keys`.
+
 ### Updating
 
 ```bash
@@ -129,7 +134,9 @@ Guix cannot boot from ZFS yet, so the system is on ext4 and Guix's own
 generations take the place of snapshots there. GRUB asks for the passphrase
 once. The key for the pools is in `/etc/zfs/passphrase` on the encrypted root,
 and is the same passphrase, so the pools can also be unlocked on another
-machine. If a pool is missing, the system still boots, without its files.
+machine. If a pool is missing, the system still boots, without its files. The
+disks also pass on which blocks are unused (TRIM), which keeps SSDs fast but
+shows roughly how full an encrypted disk is.
 
 With strong encryption, the passphrase uses Argon2id instead of PBKDF2, which
 makes each guess need 512 MiB of memory. ZFS only has PBKDF2, so its pools get a
@@ -194,9 +201,8 @@ guix pull -C channels.scm
 guix system build -L modules examples/config.scm
 ```
 
-The desktops are listed in `modules/praxis/system.scm`. To add a window manager, add
-its packages there, itself in `installer/menu.scm`, and its start command in
-`modules/praxis/home.scm`.
+The desktops are listed in `modules/praxis/desktops.scm`. To add a window manager,
+add its name, start command and packages there.
 
 Every Monday, a workflow raises the pinned channels to commits a few days old, tests
 them with installs in virtual machines, and opens a pull request. To do this by hand,

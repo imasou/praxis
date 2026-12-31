@@ -42,6 +42,7 @@
   #:use-module (gnu services sound)
   #:use-module (gnu services ssh)
   #:use-module (praxis channels)
+  #:use-module (praxis desktops)
   #:use-module (praxis home)
   #:export (praxis-system))
 
@@ -246,7 +247,14 @@ installer writes.  See examples/config.scm."
   (define %luks (disk-setting 'luks))
   ;; Whether /home is on the ZFS pool "ssd", and whether there is any pool.
   (define home-pool? (disk-setting 'home-pool? #t))
-  (define zfs? (or home-pool? (disk-setting 'storage-pool? #t)))
+  (define storage-pool? (disk-setting 'storage-pool? #t))
+  ;; The pools that the system imports when it starts.  Others, such as those of
+  ;; another system on this machine, are left alone.
+  (define pools
+    (append (if home-pool? '("ssd") '())
+            (if storage-pool? '("storage") '())
+            (setting 'pools '())))
+  (define zfs? (pair? pools))
 
   ;; The ZFS module supports kernels up to a certain version, so check that it
   ;; still builds when updating to a newer one.
@@ -274,39 +282,28 @@ installer writes.  See examples/config.scm."
              (group "users")
              (supplementary-groups
               `(,@(if (assq-ref user 'admin?) '("wheel") '())
-                "netdev" "audio" "video" "input"))))
+                "netdev" "audio" "video"))))
          (assq-ref %settings 'users)))
 
-  ;; The desktops that SETTINGS can name: the service of a desktop environment,
-  ;; or the packages of a window manager.
-  (define %desktops
-    `(("none")
-      ("glasses" ,(glasses-session) "glasses" "stream" "wezterm" "dmenu")
-      ("gnome" ,(service gnome-desktop-service-type))
-      ("plasma" ,(service plasma-desktop-service-type))
-      ("xfce" ,(service xfce-desktop-service-type))
-      ("mate" ,(service mate-desktop-service-type))
-      ("lxqt" ,(service lxqt-desktop-service-type))
-      ("enlightenment" ,(service enlightenment-desktop-service-type))
-      ("sway" "sway" "foot" "fuzzel" "waybar" "xdg-desktop-portal-wlr")
-      ("hyprland" "hyprland" "kitty" "fuzzel" "waybar")
-      ("niri" "niri" "alacritty" "fuzzel" "waybar")
-      ("river" "river" "foot" "fuzzel" "waybar" "xdg-desktop-portal-wlr")
-      ("labwc" "labwc" "foot" "fuzzel" "waybar" "xdg-desktop-portal-wlr")
-      ("i3" "i3-wm" "i3status" "dmenu" "alacritty")
-      ("awesome" "awesome" "dmenu" "alacritty")
-      ("bspwm" "bspwm" "sxhkd" "dmenu" "alacritty")
-      ("openbox" "openbox" "dmenu" "alacritty")
-      ("qtile" "qtile" "dmenu" "alacritty")))
+  (define desktop (setting 'desktop "none"))
 
-  (define %desktop
-    (or (assoc-ref %desktops (setting 'desktop "none"))
-        (error "unknown desktop:" (setting 'desktop))))
+  (define desktop-services
+    (match desktop
+      ("gnome" (list (service gnome-desktop-service-type)))
+      ("plasma" (list (service plasma-desktop-service-type)))
+      ("xfce" (list (service xfce-desktop-service-type)))
+      ("mate" (list (service mate-desktop-service-type)))
+      ("lxqt" (list (service lxqt-desktop-service-type)))
+      ("enlightenment" (list (service enlightenment-desktop-service-type)))
+      (_ '())))
 
-  (define desktop-services (filter service? %desktop))
-  (define desktop-packages
-    (append (filter package? %desktop)
-            (map specification->package (filter string? %desktop))))
+  ;; Only the chosen desktop looks up its packages: another one that does not
+  ;; build or is gone must not break this system.
+  (define chosen-desktop-packages
+    (append (if (equal? desktop "glasses") (list (glasses-session)) '())
+            (map specification->package
+                 (or (desktop-packages desktop)
+                     (error "unknown desktop:" desktop)))))
 
   (define %xorg
     (xorg-configuration
@@ -417,7 +414,10 @@ installer writes.  See examples/config.scm."
          '())
      (if (feature? "ssh")
          (list (service openssh-service-type
-                        (openssh-configuration (permit-root-login #f))))
+                        (openssh-configuration
+                          (permit-root-login #f)
+                          ;; Keys only: see "Remote login" in README.md.
+                          (password-authentication? #f))))
          '())))
 
   (define feature-packages
@@ -465,7 +465,7 @@ installer writes.  See examples/config.scm."
                                  #:audio (setting 'audio "none")))
       ,@(alist-delete "guix-home-config.scm" (default-skeletons))))
 
-  ;; Import all ZFS pools, unlock them with the key in /etc/zfs, and mount their
+  ;; Import the ZFS pools, unlock them with the key in /etc/zfs, and mount their
   ;; datasets.  At the first start, create the pools with the scripts that
   ;; install.sh left in /etc/zfs.  This always succeeds: a missing disk must not
   ;; stop the boot.
@@ -503,7 +503,12 @@ installer writes.  See examples/config.scm."
                                                   script)))
                                  (delete-file script))))
                            '("ssd" "storage"))
-                 (system* zpool "import" "-a" "-N")
+                 (for-each (lambda (pool)
+                             ;; It is there if a script above has created it.
+                             (unless (file-exists? (string-append
+                                                    "/proc/spl/kstat/zfs/" pool))
+                               (system* zpool "import" "-N" pool)))
+                           '#$pools)
                  (system* zfs "load-key" "-a")
                  (system* zfs "mount" "-a")
                  ;; Without its pool, /home is on the system disk.
@@ -594,7 +599,7 @@ installer writes.  See examples/config.scm."
      (packages (delete-duplicates
                 (append (if zfs? (list zfs) '())
                         (list praxis-command)
-                        desktop-packages
+                        chosen-desktop-packages
                         feature-packages
                         (map specification->package
                              (append '("alacritty" "dmenu" "feh")

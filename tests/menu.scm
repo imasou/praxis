@@ -4,7 +4,7 @@
 ;;; the repository:
 ;;;
 ;;;   export INSTALLER_DATA=$(guix build -f installer/data.scm)
-;;;   guix repl -- tests/menu.scm
+;;;   guix repl -L modules -- tests/menu.scm
 
 (use-modules (srfi srfi-1)
              (srfi srfi-64))
@@ -93,6 +93,22 @@
    "raidz1" "-x" "Mars/Base" "de_DE" ("us" "nope") () "windows"
    "xdm" #f "oss" ("firewall" "nope") ("htop" "no-such-package")
    "linux-zen" #f "weak"))
+
+(for-each
+ (lambda (name)
+   (test-assert (format #f "user ~s is refused" name)
+     (not (valid-user-name? name))))
+ '("josé" "root" "lightdm" "gdm" "greeter" "guix" "-x" "Alice"))
+(test-assert "host names with accents are refused"
+  (not (valid-host-name? "büro")))
+(test-equal "Sway with the NVIDIA driver is refused" 1
+  (with-state (answer! 'desktop "sway") (answer! 'graphics "nvidia")
+              (length (problems))))
+(test-equal "a graphical login screen without a desktop is refused" 1
+  (with-state (answer! 'desktop "none") (answer! 'login-screen "gdm")
+              (length (problems))))
+(test-equal "tuigreet without a desktop is accepted" '()
+  (with-state (answer! 'desktop "none") (problems)))
 
 (define (partitions esp root home)
   (define (path number) (and number (format #f "/dev/vdd~a" number)))

@@ -11,7 +11,7 @@
    (timezone . "Europe/Berlin")
    (locale . "en_US.utf8")
    (keyboard-layout "us")               ;layout, and optionally a variant
-   (desktop . "glasses")                ;see %desktops in (praxis system)
+   (desktop . "glasses")                ;see (praxis desktops)
    (login-screen . "lightdm")           ;or "gdm", "sddm", "tuigreet", "none"
    (kernel . "linux-lts")               ;or "linux", "linux-6.12",
                                         ;"linux-libre-lts", "linux-cachyos",
@@ -22,6 +22,7 @@
    ;; cleanup and snapshots.
    (features "snapshots" "cleanup" "firewall" "zram" "fonts" "gaming")
    (packages "vim" "git")               ;for all users
+   (pools)                              ;other ZFS pools to import at boot
    (users ((name . "user")
            (comment . "")
            (admin? . #t))))

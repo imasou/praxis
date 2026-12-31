@@ -4,7 +4,7 @@
 ;;; files, and writes the results for install.sh to a directory.  It changes no
 ;;; disk.  Usage:
 ;;;
-;;;   guix repl -- installer/menu.scm OUTPUT-DIRECTORY [OPTION...]
+;;;   guix repl -L modules -- installer/menu.scm OUTPUT-DIRECTORY [OPTION...]
 ;;;
 ;;;   --answers=FILE       start from the answers in FILE
 ;;;   --credentials=FILE   start from the passwords in FILE
@@ -28,6 +28,7 @@
              (ice-9 regex)
              (ice-9 textual-ports)
              (json)
+             (praxis desktops)           ;in ../modules
              (rnrs bytevectors)
              (srfi srfi-1)
              (srfi srfi-11)
@@ -93,24 +94,9 @@
 ;;;
 
 (define %desktops
-  '(("glasses" . "tiling window manager with the stream compositor, X11")
-    ("none" . "no desktop, only a terminal")
-    ("gnome" . "GNOME, a complete desktop")
-    ("plasma" . "KDE Plasma, a complete desktop")
-    ("xfce" . "Xfce, a light desktop")
-    ("mate" . "MATE, a traditional desktop")
-    ("lxqt" . "LXQt, a light desktop")
-    ("enlightenment" . "Enlightenment, a light desktop")
-    ("hyprland" . "tiling window manager, Wayland")
-    ("niri" . "scrolling window manager, Wayland")
-    ("river" . "tiling window manager, Wayland")
-    ("sway" . "tiling window manager, Wayland; not for NVIDIA")
-    ("labwc" . "stacking window manager, Wayland")
-    ("i3" . "tiling window manager, X11")
-    ("awesome" . "tiling window manager, X11")
-    ("bspwm" . "tiling window manager, X11")
-    ("qtile" . "tiling window manager, X11")
-    ("openbox" . "stacking window manager, X11")))
+  (map (match-lambda
+         ((name description . _) (cons name description)))
+       %desktop-table))
 
 (define %root-types
   '(("ext4" . "simple and well tested")
@@ -167,7 +153,7 @@
     ("bluetooth" . "Bluetooth devices")
     ("printing" . "printers")
     ("power" . "power profiles, mostly for laptops")
-    ("ssh" . "remote login with SSH")
+    ("ssh" . "remote login with SSH keys")
     ("cleanup" . "delete versions of the system older than a month")
     ("snapshots" . "hourly copies of /home for a week; needs ZFS for /home")))
 
@@ -193,7 +179,9 @@
 (define reserved-names
   '("root" "nobody" "daemon" "users" "wheel" "sshd" "messagebus" "polkitd"
     "colord" "geoclue" "avahi" "pulse" "ntpd" "nscd" "tty" "video" "audio"
-    "input" "disk" "kvm" "lp" "netdev"))
+    "input" "disk" "kvm" "lp" "netdev" "greeter" "gdm" "sddm" "lightdm"
+    "rtkit" "upower" "usbmux" "saned" "gamemode" "lpadmin" "scanner" "dialout"
+    "cdrom" "floppy" "tape" "kmem" "plugdev" "cups" "network-manager"))
 
 (define (valid-user-name? name)
   (and (matches? "^[a-z_][a-z0-9_-]{0,30}$" name)
@@ -279,6 +267,12 @@
     ((assoc (answer 'login-screen) %login-screens)
      "The login screen is not known.")
     ((assoc (answer 'graphics) %graphics) "Choose a graphics driver.")
+    ((not (and (equal? "sway" (answer 'desktop))
+               (member (answer 'graphics) '("nvidia" "nvidia-open"))))
+     "Sway does not work with the NVIDIA driver: choose another desktop, or mesa.")
+    ((not (and (equal? "none" (answer 'desktop))
+               (member (answer 'login-screen) '("gdm" "sddm" "lightdm"))))
+     "This login screen needs a desktop: choose one, or tuigreet or none.")
     ((assoc (answer 'kernel) %kernels) "The kernel is not known.")
     ((not (and (equal? "linux-libre-lts" (answer 'kernel))
                (member (answer 'graphics) '("nvidia" "nvidia-open"))))
@@ -390,7 +384,7 @@ disks in use."
   (define output
     (command-output "lsblk" "--json" "--bytes" "--output"
                     "NAME,PATH,SIZE,MODEL,TYPE,RO,FSTYPE,LABEL,\
-PARTTYPE,PTTYPE,MOUNTPOINTS"))
+PARTTYPE,PTTYPE,MOUNTPOINTS,HOTPLUG"))
   (filter (lambda (disk)
             (and (string=? (field disk "type") "disk")
                  (not (eq? #t (assoc-ref disk "ro")))
@@ -611,9 +605,18 @@ description."
 ;;; Menu entries.
 ;;;
 
+;; Checking takes seconds when offline, so the main menu shows what the last
+;; check found.
+(define network-state 'unknown)
+
 (define (online?)
-  (zero? (system* "sh" "-c"
-                  "timeout 5 getent hosts bordeaux.guix.gnu.org >/dev/null 2>&1")))
+  (set! network-state
+        (zero? (system* "sh" "-c"
+                        "timeout 5 getent hosts bordeaux.guix.gnu.org >/dev/null 2>&1")))
+  network-state)
+
+(define (last-online?)
+  (if (eq? network-state 'unknown) (online?) network-state))
 
 (define (parse-wifi-services output)
   "Return the networks in the OUTPUT of `connmanctl services', as a list
@@ -817,12 +820,15 @@ WILL BE ERASED:" minimum-root-size)
                    `((esp . ,esp) (root . ,root)
                      (home . ,(and (string? home) home)))))))))
 
+(define partitions-edited? #f)
+
 (define (edit-partitions)
   (match (choose "Disks" "Disk to edit.  The editor changes the disk as soon as \
 you choose Write in it.  To make room, first shrink the other system's partition \
 from that system." (disk-items (list-disks)))
     (#f #f)
-    (path (system* "cfdisk" path)
+    (path (set! partitions-edited? #t)
+          (system* "cfdisk" path)
           (system "udevadm settle 2>/dev/null"))))
 
 (define (configure-disks)
@@ -1175,7 +1181,10 @@ passphrase and the Wi-Fi password are readable: keep this file secret."
                                 (string-append (field device "label") "  "
                                                (field disk "model")))))
                    (cons disk (children disk))))
-     (list-disks)))
+     ;; Only removable disks, if there is one.
+     (let* ((disks (list-disks))
+            (removable (filter (cut assoc-ref <> "hotplug") disks)))
+       (if (null? removable) disks removable))))
   (define (mounted device proc)
     (system* "mkdir" "-p" "/media/answers")
     (if (zero? (system (string-append "mount '" device
@@ -1342,7 +1351,7 @@ Keyboard: ~a\n"
                          (and offline? (member name '("Network" "Packages")))))
               `(("Keyboard" . ,(string-join (answer 'keyboard-layout) " "))
                 ("Network" . ,(cond ((credential 'wifi) => car)
-                                    ((online?) "connected")
+                                    ((last-online?) "connected")
                                     (else "OFFLINE")))
                 ("Disks" . ,(disks-text))
                 ("File systems" . ,(string-append
@@ -1377,7 +1386,12 @@ Keyboard: ~a\n"
                 ("Install" . "check everything, then install")))
               #:default last #:cancel "Quit"))
     (match choice
-      (#f (if (confirm "Quit" "Quit the installer?  Nothing has been changed.")
+      (#f (if (confirm "Quit" (string-append
+                               "Quit the installer?  "
+                               (if partitions-edited?
+                                   "Only the partition editor may have \
+changed a disk."
+                                   "Nothing has been changed.")))
               #f
               (loop last)))
       ("Install"
