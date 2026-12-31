@@ -6,7 +6,9 @@
   },
   // fastfetch shows only the logo without this list, here its defaults.
   "modules": [
-    "title", "separator", "os", "host", "kernel", "uptime", "packages", "shell",
+    "title", "separator",
+    { "type": "os", "format": "Praxis ({name}) {arch}" },
+    "host", "kernel", "uptime", "packages", "shell",
     "display", "de", "wm", "wmtheme", "theme", "icons", "font", "cursor",
     "terminal", "terminalfont", "cpu", "gpu", "memory", "swap", "disk",
     "localip", "battery", "poweradapter", "locale", "break", "colors"
