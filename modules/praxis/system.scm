@@ -195,6 +195,17 @@ done >&2
 the key of the ZFS pools, and deletes old versions of the system.")
     (license license:gpl3+)))
 
+;; The Praxis logo in fastfetch.  A user's ~/.config/fastfetch replaces this.
+(define fastfetch-service
+  (simple-service
+   'fastfetch etc-service-type
+   (map (lambda (name file)
+          (list (string-append "xdg/fastfetch/" name)
+                (local-file (search-path %load-path
+                                         (string-append "praxis/" file)))))
+        '("config.jsonc" "logo.txt")
+        '("fastfetch.jsonc" "logo.txt"))))
+
 ;; Run a subcommand of `praxis' at the times of EVENT, a gexp.
 (define (praxis-timer name documentation event subcommand)
   (simple-service
@@ -597,14 +608,14 @@ installer writes.  See examples/config.scm."
                         desktop-packages
                         feature-packages
                         (map specification->package
-                             (append '("alacritty" "dmenu" "feh")
+                             (append '("alacritty" "dmenu" "fastfetch" "feh")
                                      (setting 'packages '())))
                         %base-packages)
                 eq?))
 
      (services
       (append (if zfs? (list zfs-service zfs-warning-service) '())
-              (list backup-service)
+              (list backup-service fastfetch-service)
               (if (feature? "cleanup") (list cleanup-service) '())
               (if (and home-pool? (feature? "snapshots"))
                   (list snapshot-service)
