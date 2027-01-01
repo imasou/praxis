@@ -11,3 +11,7 @@ handoff.md
 
 # Built by hand; the ISO builds its own
 installer/menu/menu
+
+# Made by the commands of blueprint.scm
+.blue-store/
+/dist/

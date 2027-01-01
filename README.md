@@ -192,22 +192,47 @@ Get the live ISO, boot it, and follow the menu. See [INSTALL.md](INSTALL.md).
 | `netboot.scm`, `netboot/` | Small ISO that loads the live ISO over the network |
 | `offline.scm`, `offline/` | Live ISO that installs without a network |
 | `channels.scm` | The pinned channels, to work on this repository |
+| `blueprint.scm`, `manifest.scm`, `.envrc` | The commands for working on this repository, and their tools |
 | `tests/` | Checks of the installer, including installs in virtual machines |
 | `.github/` | Workflow that builds and tests on GitHub Actions |
 
-To build a system from a copy of the repository instead of the channel:
+## Working on Praxis
+
+The commands are run with [BLUE](https://codeberg.org/lapislazuli/blue). Enter a
+shell with it and the other tools, at the pinned channels:
 
 ```bash
-guix pull -C channels.scm
-guix system build -L modules examples/config.scm
+guix time-machine -C channels.scm -- shell -m manifest.scm
 ```
+
+With [direnv](https://direnv.net), `direnv allow` does this on entering the
+directory. Then, from the repository:
+
+| Command | What it does |
+|---------|--------------|
+| `blue build-os` | Build the system of `examples/config.scm`, or of the files given |
+| `blue build-home` | Build the home environment of `tests/home.scm`, or of the files given |
+| `blue build-iso` | Build the ISOs into `dist/`; name `live`, `netboot` or `offline` for one |
+| `blue reconfigure-os` | Apply the copy of the repository to `/etc/config.scm` (needs `sudo`) |
+| `blue reconfigure-home` | Apply it to your home environment |
+| `blue test` | Run shellcheck and the tests of the installer menu |
+| `blue update` | Raise the commits pinned in `.guix-channel` |
+| `blue help` | List all commands |
+
+The build commands use the pinned Guix, and the reconfigure commands the Guix of
+the computer. `blue -n build-os` only shows what would be built. Two variables
+change how Guix runs, for one command (`blue URL='...' build-os`) or for all
+later ones (`blue configure URL='...'`):
+
+- `GUIX`: the command that runs Guix, such as `GUIX=guix`
+- `URL`: the substitute servers, separated by spaces
 
 The desktops are listed in `modules/praxis/desktops.scm`. To add a window manager,
 add its name, start command and packages there.
 
 Every Monday, a workflow raises the pinned channels to commits a few days old, tests
 them with installs in virtual machines, and opens a pull request. To do this by hand,
-run `.github/update-channels.py`, or replace each `commit` in `.guix-channel` with the
+run `blue update`, or replace each `commit` in `.guix-channel` with the
 latest one of its branch, but not those in an `introduction`:
 
 ```bash

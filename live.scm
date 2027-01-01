@@ -117,6 +117,9 @@ exec bash --login"))))
                                           #:select?
                                           (lambda (file stat)
                                             (not (or (string-suffix? "/.git" file)
+                                                     (string-suffix? "/.blue-store"
+                                                                     file)
+                                                     (string-suffix? "/dist" file)
                                                      (eq? 'symlink
                                                           (stat:type stat)))))))
                             ;; The menu of the installer, and its lists.
