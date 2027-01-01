@@ -7,13 +7,11 @@
 
 (use-modules (gnu packages)                     ;fold-packages
              (gnu packages base)                ;tzdata
-             (gnu packages guile)
              (gnu packages musl)
              (gnu packages xorg)                ;xkeyboard-config, console-setup
              (gnu system locale)                ;glibc-supported-locales
              (guix build-system gnu)
              (guix gexp)
-             (guix git-download)
              ((guix licenses) #:select (gpl3+))
              (guix packages)
              ((guix utils) #:select (current-source-directory version>?))
@@ -22,19 +20,6 @@
 
 (add-to-load-path (string-append (current-source-directory) "/.."))
 (use-modules (installer choices))
-
-;;; Guix has no package of BLUE yet.  It is pinned because blueprints may have
-;;; to change with it, and it runs from its source, so nothing of it is built.
-(define blue
-  (let ((commit "61718abba093eec4871dcd45486edf6452c7e13c"))
-    (origin
-      (method git-fetch)
-      (uri (git-reference
-            (url "https://codeberg.org/lapislazuli/blue")
-            (commit commit)))
-      (file-name (git-file-name "blue" (string-take commit 7)))
-      (sha256
-       (base32 "0r2f7fq232207rppgiilalz29ld3xzzir7bhyfh43vw2qrqg0cvg")))))
 
 (define installer-menu
   (package
@@ -45,29 +30,19 @@
                         #:select? (lambda (file stat)
                                     ;; Not a program built by hand.
                                     (or (eq? 'directory (stat:type stat))
-                                        (string=? "blueprint.scm" (basename file))
+                                        (string-suffix? "Makefile" file)
                                         (string-suffix? ".c" file)
                                         (string-suffix? ".h" file)))))
     (build-system gnu-build-system)
     (arguments
      (list #:tests? #f                          ;see tests/menu.py
            #:phases
-           #~(let ((blue (lambda arguments
-                           (apply invoke "guile" "--no-auto-compile"
-                                  "-e" "main" "-s" #+(file-append blue "/blue/blue")
-                                  arguments))))
-               (modify-phases %standard-phases
-                 (replace 'configure
-                   (lambda _
-                     (setenv "BLUE_EMBEDDED" #+blue)
-                     (setenv "GUILE_AUTO_COMPILE" "0")
-                     (blue "configure")))
-                 (replace 'build
-                   (lambda _ (blue "build")))
-                 (replace 'install
-                   (lambda _
-                     (install-file "menu" (string-append #$output "/bin"))))))))
-    (native-inputs (list guile-3.0 musl))
+           #~(modify-phases %standard-phases
+               (delete 'configure)
+               (replace 'install
+                 (lambda _
+                   (install-file "menu" (string-append #$output "/bin")))))))
+    (native-inputs (list musl))
     (home-page "https://github.com/imasou/praxis")
     (synopsis "Menu of the Praxis installer")
     (description "This program asks what the Praxis installer has to know.")
