@@ -182,6 +182,9 @@ jobs:
         run: |
           guix shell -m manifest.scm -- sh -c \
             'blue help && blue GUIX=guix build-os && blue GUIX=guix build-home'
+          # Nothing to deploy to here: check that the example loads.
+          echo "(load \"$PWD/examples/deploy.scm\")" > "$RUNNER_TEMP/deploy.scm"
+          guix repl -L modules -- "$RUNNER_TEMP/deploy.scm"
       - name: List the package versions
         id: versions
         if: matrix.name == 'system'

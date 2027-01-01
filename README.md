@@ -215,6 +215,7 @@ directory. Then, from the repository:
 | `blue build-iso` | Build the ISOs into `dist/`; name `live`, `netboot` or `offline` for one |
 | `blue reconfigure-os` | Apply the copy of the repository to `/etc/config.scm` (needs `sudo`) |
 | `blue reconfigure-home` | Apply it to your home environment |
+| `blue deploy-os` | Deploy the machines in `deploy/` over SSH, as in [examples/deploy.scm](examples/deploy.scm) |
 | `blue test` | Run shellcheck and the tests of the installer menu |
 | `blue update` | Raise the commits pinned in `.guix-channel` |
 | `blue help` | List all commands |

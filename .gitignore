@@ -15,3 +15,6 @@ installer/menu/menu
 # Made by the commands of blueprint.scm
 .blue-store/
 /dist/
+
+# Your own machines, for "blue deploy-os"
+/deploy/

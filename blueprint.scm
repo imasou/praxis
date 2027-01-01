@@ -9,6 +9,7 @@
              (blue types command)
              (blue types configuration)
              (blue types variable)
+             (ice-9 ftw)
              (ice-9 match)
              (srfi srfi-19))
 
@@ -49,16 +50,19 @@
   (format #t "\t~a\t~a~%" action target)
   (force-output))
 
-(define (build-each action command files default)
-  "Run COMMAND, a list, on each of FILES, or on DEFAULT if there are none."
-  (let loop ((files (if (null? files) (list default) files)))
-    (match files
-      (() #t)
-      ((file . rest)
-       (print-header action file)
-       (and (guix (append command (list "-L" "modules") (build-options)
-                          (list file)))
-            (loop rest))))))
+(define* (run-each action command files #:key (default %pinned-guix))
+  "Run COMMAND, a list, on each of FILES until one fails."
+  (match files
+    (() #t)
+    ((file . rest)
+     (print-header action file)
+     (and (guix (append command (list "-L" "modules") (build-options)
+                        (list file))
+                #:default default)
+          (run-each action command rest #:default default)))))
+
+(define (or-default files default)
+  (if (null? files) (list default) files))
 
 (define-command (build-os-command files)
   ((invoke "build-os")
@@ -67,7 +71,8 @@
    (help "[FILES] ...
 Build the systems of FILES, or of examples/config.scm, without installing
 them."))
-  (build-each "BUILD OS" '("system" "build") files "examples/config.scm"))
+  (run-each "BUILD OS" '("system" "build")
+            (or-default files "examples/config.scm")))
 
 (define-command (build-home-command files)
   ((invoke "build-home")
@@ -76,7 +81,31 @@ them."))
    (help "[FILES] ...
 Build the home environments of FILES, or of tests/home.scm, without installing
 them."))
-  (build-each "BUILD HOME" '("home" "build") files "tests/home.scm"))
+  (run-each "BUILD HOME" '("home" "build")
+            (or-default files "tests/home.scm")))
+
+(define (deploy-files)
+  "Return the files of the machines in deploy/."
+  (map (lambda (name) (string-append "deploy/" name))
+       (or (scandir (in-vicinity #%?srcdir "deploy")
+                    (lambda (name) (string-suffix? ".scm" name)))
+           '())))
+
+(define-command (deploy-os-command files)
+  ((invoke "deploy-os")
+   (category 'deployment)
+   (synopsis "Deploy Guix System to other computers")
+   (help "[FILES] ...
+Deploy the machines of FILES, or of every .scm file in deploy/, over SSH.  See
+examples/deploy.scm."))
+  (match (if (null? files) (deploy-files) files)
+    (()
+     (format (current-error-port)
+             "deploy-os: no files in deploy/; see examples/deploy.scm~%")
+     #f)
+    (files
+     ;; The computer's own Guix, as for reconfigure-os.
+     (run-each "DEPLOY OS" '("deploy") files #:default "guix"))))
 
 (define %images
   '("live" "netboot" "offline"))
@@ -201,6 +230,7 @@ Raise the commits pinned in .guix-channel to ones a few days old."))
  (commands
   (list build-os-command
         build-home-command
+        deploy-os-command
         build-iso-command
         reconfigure-os-command
         reconfigure-home-command
