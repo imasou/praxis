@@ -19,8 +19,11 @@
                        (lambda (value) (or value default))
                        (const default)))
 
+;; Through the shell, because BLUE follows links to programs, and a pulled Guix
+;; finds its channels only when it runs from its profile.
 (define (run . command)
-  (zero? (popen (car command) (cdr command) #:working-directory #%?srcdir)))
+  (zero? (popen "sh" (append '("-c" "exec \"$@\"" "sh") command)
+                #:working-directory #%?srcdir)))
 
 (define %pinned-guix
   "guix time-machine -C channels.scm --")
