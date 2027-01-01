@@ -459,8 +459,11 @@ class Terminal:
         self.screen = Screen(rows, columns)
         self.process, self.terminal = pty.fork()
         if not self.process:
-            os.execve(MENU, [MENU, *arguments, machine.results],
-                      machine.environment())
+            try:
+                os.execve(MENU, [MENU, *arguments, machine.results],
+                          machine.environment())
+            finally:                    # or the child would run the tests too
+                os._exit(127)
         self.resize(rows, columns)
         self.wait("Nothing is erased")
 

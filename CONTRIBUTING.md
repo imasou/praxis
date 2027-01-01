@@ -2,10 +2,12 @@
 
 1. Fork the repository and create a branch.
 2. Make your change; see the files in [README.md](README.md#in-this-repository).
-3. Check that it builds, without changing your system:
+3. Check that it builds, without changing your system, in the shell of
+   [Working on Praxis](README.md#working-on-praxis):
    ```bash
-   guix system build -L modules examples/config.scm
-   guix home build -L modules tests/home.scm
+   blue build-os
+   blue build-home
+   blue test
    ```
 4. Open a pull request that describes the change and how you tested it.
 
