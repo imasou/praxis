@@ -152,23 +152,19 @@ Reconfigure your home environment with FILE,
                     arguments))
         #:default "guix"))
 
-(define (installer-data)
-  "Build the menu of the installer and its lists, and return their directory,
-or #f."
-  (let* ((status #f)
-         (output (call-with-output-string
-                   (lambda (port)
-                     (set! status
-                           (let ((command (guix-command %pinned-guix)))
-                             (popen (car command)
-                                    (append (cdr command)
-                                            '("build" "-L" "modules")
-                                            (substitute-options)
-                                            '("-f" "installer/data.scm"))
-                                    #:working-directory #%?srcdir
-                                    #:output port))))))
-         (directory (string-trim-right output)))
-    (and (zero? status) directory)))
+;; The shell keeps the output of Guix, the directory, apart from its messages,
+;; which `popen' would capture with it.
+(define (test-menu tests)
+  "Build the menu of the installer and its lists, and run TESTS on them."
+  (apply run "sh" "-ec" "\
+tests=$1; shift
+data=$(\"$@\")
+INSTALLER_DATA=$data exec python3 tests/menu.py $tests"
+         "sh" (string-join tests)
+         (append (guix-command %pinned-guix)
+                 '("build" "-L" "modules")
+                 (substitute-options)
+                 '("-f" "installer/data.scm"))))
 
 (define-command (test-command tests)
   ((invoke "test")
@@ -178,10 +174,7 @@ or #f."
 Run shellcheck on the scripts, then the tests of the menu, or only TEST."))
   (and (run "sh" "-c"
             "shellcheck install.sh modules/praxis/*.sh netboot/*.sh tests/*.sh")
-       (and=> (installer-data)
-              (lambda (directory)
-                (setenv "INSTALLER_DATA" directory)
-                (apply run "python3" "tests/menu.py" tests)))))
+       (test-menu tests)))
 
 (define-command (update-command _)
   ((invoke "update")
