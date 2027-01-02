@@ -36,7 +36,7 @@ download servers, and you have typed `erase`.
    | Keyboard | Choose this first: it applies to the passwords you type |
    | Network | Only needed for Wi-Fi, which the new system then uses too |
    | Disks | A whole disk, or existing partitions next to another system; optionally other disks for `/storage` |
-   | File systems | ext4 or Btrfs for the system; `/home` on its own ZFS pool or with the system |
+   | File systems | ext4 or Btrfs for the system; `/home` on its own ZFS pool or with the system. [ZFS for the system](README.md#zfs-for-the-system-experimental) is experimental |
    | Encryption | One passphrase unlocks all disks at every start. Always typed with the US layout. "Strong" makes it harder to guess, but needs a [backup of a key](README.md#disk-layout) |
    | Host name | Name of the computer on the network |
    | Users | One or more, with passwords. Administrators can use `sudo` |

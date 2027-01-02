@@ -36,6 +36,7 @@
   #:use-module ((guix licenses) #:prefix license:)
   #:use-module ((guix describe) #:select (current-profile))
   #:use-module (guix packages)
+  #:use-module ((guix utils) #:select (strip-keyword-arguments))
   #:use-module (ice-9 match)
   #:use-module (srfi srfi-1)
   #:use-module (gnu services desktop)
@@ -44,6 +45,7 @@
   #:use-module (praxis channels)
   #:use-module (praxis desktops)
   #:use-module (praxis home)
+  #:use-module (praxis zfs-root)
   #:export (praxis-system))
 
 ;; Keep the Guix that builds this system, with its channels, in /etc/system-guix,
@@ -257,7 +259,9 @@ installer writes.  See examples/config.scm."
   ;; UUID of the LUKS partition with the root, or #f if it is not encrypted.
   (define %luks (disk-setting 'luks))
   ;; Whether /home is on the ZFS pool "ssd", and whether there is any pool.
-  (define home-pool? (disk-setting 'home-pool? #t))
+  ;; Whether the root is the dataset "ssd/root": see (praxis zfs-root).
+  (define zfs-root? (equal? "zfs" (disk-setting 'root-type)))
+  (define home-pool? (or zfs-root? (disk-setting 'home-pool? #t)))
   (define storage-pool? (disk-setting 'storage-pool? #t))
   ;; The pools that the system imports when it starts.  Others, such as those of
   ;; another system on this machine, are left alone.
@@ -551,94 +555,112 @@ installer writes.  See examples/config.scm."
          #:configure-xorg? login-screen-service-type)
         identity))
 
+  (define os
+    (operating-system
+      (host-name (assq-ref %settings 'host-name))
+      (timezone (assq-ref %settings 'timezone))
+      (locale (assq-ref %settings 'locale))
+      (keyboard-layout %keyboard-layout)
+
+      (kernel %kernel)
+      (kernel-loadable-modules (if zfs? (list `(,zfs "module")) '()))
+      (initrd (let ((make (if libre? base-initrd microcode-initrd)))
+                (if zfs-root?
+                    ;; Read the passphrase with the US layout, as the installer
+                    ;; does and as GRUB does for LUKS.
+                    (lambda (file-systems . rest)
+                      (apply make file-systems
+                             (strip-keyword-arguments '(#:keyboard-layout) rest)))
+                    make)))
+      (firmware (if libre? %base-firmware (list linux-firmware)))
+
+      ;; GRUB asks for the disk passphrase.  The extra initrd holds a key for the
+      ;; same partition, so that Linux does not ask again.  The "removable" GRUB
+      ;; starts on any machine, but takes the place of other systems' fallback.
+      (bootloader (bootloader-configuration
+                    (bootloader (if (disk-setting 'removable? #t)
+                                    grub-efi-removable-bootloader
+                                    grub-efi-bootloader))
+                    (targets '("/efi"))
+                    (keyboard-layout keyboard-layout)
+                    (extra-initrd (and %luks "/key-file.cpio"))))
+      (mapped-devices
+       (if %luks
+           (list (mapped-device
+                   (source (uuid %luks))
+                   (target "cryptroot")
+                   (type luks-device-mapping)
+                   (arguments '(#:key-file "/key-file.bin"
+                                #:allow-discards? #t))))
+           '()))
+
+      (file-systems
+       (append
+        ;; For a ZFS root, 'zfs-root-operating-system' adds these.
+        (if zfs-root?
+            '()
+            (list (file-system
+                    (type (disk-setting 'root-type "ext4"))
+                    (device (if %luks
+                                "/dev/mapper/cryptroot"
+                                (uuid (disk-setting 'root))))
+                    (mount-point "/")
+                    (options (and (equal? "btrfs" (disk-setting 'root-type))
+                                  "compress=zstd"))
+                    (dependencies mapped-devices))
+                  (file-system
+                    (type "vfat")
+                    (device (uuid (disk-setting 'esp) 'fat))
+                    (mount-point "/efi")
+                    ;; Guix does not wait for a file system with Shepherd
+                    ;; requirements before it creates the home directories, but
+                    ;; for this one.
+                    (dependencies %home-file-systems))))
+        %home-file-systems
+        %base-file-systems))
+
+      (users (append %users %base-user-accounts))
+      (skeletons %skeletons)
+
+      (packages (delete-duplicates
+                 (append (if zfs? (list zfs) '())
+                         (list praxis-command)
+                         chosen-desktop-packages
+                         feature-packages
+                         (map specification->package
+                              (append '("alacritty" "dmenu" "fastfetch" "feh")
+                                      (setting 'packages '())))
+                         %base-packages)
+                 eq?))
+
+      (services
+       (append (if zfs? (list zfs-service zfs-warning-service) '())
+               (list backup-service fastfetch-service)
+               (if (feature? "cleanup") (list cleanup-service) '())
+               (if (and home-pool? (feature? "snapshots"))
+                   (list snapshot-service)
+                   '())
+               (list (simple-service 'channels guix-service-type
+                                     (guix-extension
+                                       (authorized-keys %nonguix-keys)
+                                       (substitute-urls %nonguix-substitute-urls)
+                                       ;; For `guix pull'.
+                                       (channels (list %praxis-channel)))))
+               (system-guix-services)
+               home-services
+               desktop-services
+               login-screen-services
+               feature-services
+               (remove (lambda (service)
+                         (or (eq? (service-kind service) gdm-service-type)
+                             (and (not (string=? (setting 'audio) "pulseaudio"))
+                                  (eq? (service-kind service)
+                                       pulseaudio-service-type))))
+                       %desktop-services)))))
+
   (transform
-   (operating-system
-     (host-name (assq-ref %settings 'host-name))
-     (timezone (assq-ref %settings 'timezone))
-     (locale (assq-ref %settings 'locale))
-     (keyboard-layout %keyboard-layout)
-
-     (kernel %kernel)
-     (kernel-loadable-modules (if zfs? (list `(,zfs "module")) '()))
-     (initrd (if libre? base-initrd microcode-initrd))
-     (firmware (if libre? %base-firmware (list linux-firmware)))
-
-     ;; GRUB asks for the disk passphrase.  The extra initrd holds a key for the
-     ;; same partition, so that Linux does not ask again.  The "removable" GRUB
-     ;; starts on any machine, but takes the place of other systems' fallback.
-     (bootloader (bootloader-configuration
-                   (bootloader (if (disk-setting 'removable? #t)
-                                   grub-efi-removable-bootloader
-                                   grub-efi-bootloader))
-                   (targets '("/efi"))
-                   (keyboard-layout keyboard-layout)
-                   (extra-initrd (and %luks "/key-file.cpio"))))
-     (mapped-devices
-      (if %luks
-          (list (mapped-device
-                  (source (uuid %luks))
-                  (target "cryptroot")
-                  (type luks-device-mapping)
-                  (arguments '(#:key-file "/key-file.bin"
-                               #:allow-discards? #t))))
-          '()))
-
-     (file-systems
-      (append
-       (list (file-system
-               (type (disk-setting 'root-type "ext4"))
-               (device (if %luks
-                           "/dev/mapper/cryptroot"
-                           (uuid (disk-setting 'root))))
-               (mount-point "/")
-               (options (and (equal? "btrfs" (disk-setting 'root-type))
-                             "compress=zstd"))
-               (dependencies mapped-devices))
-             (file-system
-               (type "vfat")
-               (device (uuid (disk-setting 'esp) 'fat))
-               (mount-point "/efi")
-               ;; Guix does not wait for a file system with Shepherd requirements
-               ;; before it creates the home directories, but for this one.
-               (dependencies %home-file-systems)))
-       %home-file-systems
-       %base-file-systems))
-
-     (users (append %users %base-user-accounts))
-     (skeletons %skeletons)
-
-     (packages (delete-duplicates
-                (append (if zfs? (list zfs) '())
-                        (list praxis-command)
-                        chosen-desktop-packages
-                        feature-packages
-                        (map specification->package
-                             (append '("alacritty" "dmenu" "fastfetch" "feh")
-                                     (setting 'packages '())))
-                        %base-packages)
-                eq?))
-
-     (services
-      (append (if zfs? (list zfs-service zfs-warning-service) '())
-              (list backup-service fastfetch-service)
-              (if (feature? "cleanup") (list cleanup-service) '())
-              (if (and home-pool? (feature? "snapshots"))
-                  (list snapshot-service)
-                  '())
-              (list (simple-service 'channels guix-service-type
-                                    (guix-extension
-                                      (authorized-keys %nonguix-keys)
-                                      (substitute-urls %nonguix-substitute-urls)
-                                      ;; For `guix pull'.
-                                      (channels (list %praxis-channel)))))
-              (system-guix-services)
-              home-services
-              desktop-services
-              login-screen-services
-              feature-services
-              (remove (lambda (service)
-                        (or (eq? (service-kind service) gdm-service-type)
-                            (and (not (string=? (setting 'audio) "pulseaudio"))
-                                 (eq? (service-kind service)
-                                      pulseaudio-service-type))))
-                      %desktop-services))))))
+   (if zfs-root?
+       (zfs-root-operating-system os "ssd/root"
+                                  #:boot (uuid (disk-setting 'esp) 'fat)
+                                  #:boot-dependencies %home-file-systems)
+       os)))

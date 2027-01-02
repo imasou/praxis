@@ -13,7 +13,8 @@
 #
 # By default, the system disk gets the ESP, the encrypted ext4 root and an encrypted
 # ZFS pool for /home.  Storage disks form a second encrypted pool, mounted on
-# /storage.  One passphrase unlocks everything.  Nothing is erased before the settings and
+# /storage.  With ZFS for the system (experimental), the disk gets the ESP, mounted on
+# /boot, and one pool.  One passphrase unlocks everything.  Nothing is erased before the settings and
 # the download servers have been checked.
 
 set -euo pipefail
@@ -148,6 +149,25 @@ check_configuration() {
   fi
 }
 
+# Build ZFS for the running kernel and load it, for a ZFS root.  The live ISO has
+# no ZFS, because it is disputed whether it may be distributed with the module.
+load_zfs() {
+  local outputs module file dependency
+  [[ ! -e /sys/module/zfs ]] || return 0
+  step "Building ZFS for this computer (takes a while, and several GiB of memory)"
+  outputs=$(guix build --substitute-urls="$SUBSTITUTE_URLS" \
+    -f "$REPO/installer/zfs.scm") || return 1
+  module=$(grep -e '-module$' <<< "$outputs")
+  PATH=$(grep -ve '-module$' -e '-src$' <<< "$outputs")/sbin:$PATH
+  for name in spl zfs; do
+    file=$(find -L "$module/lib/modules" -name "$name.ko*" | head -1)
+    for dependency in $(modinfo -F depends "$file" | tr , ' '); do
+      modprobe "$dependency" 2>/dev/null || true
+    done
+    insmod "$file" || return 1
+  done
+}
+
 # --- Disks -------------------------------------------------------------------
 
 # Write the configuration of the system, for the settings in $1 and the variables
@@ -188,7 +208,7 @@ write_configuration() { # settings file luks-uuid root-uuid esp-uuid
  ;; Settings.
 $(sed "/^;/d" "$1" | sed "1s/^/ '/; 2,\$s/^/  /")
  ;; Partitions, from the installation.
- '((luks . $([[ -z $ENCRYPT ]] && echo '#f' || echo "\"$3\""))
+ '((luks . $([[ -z $ENCRYPT || $ROOT_TYPE == zfs ]] && echo '#f' || echo "\"$3\""))
    (root . "$4")
    (root-type . "$ROOT_TYPE")
    (esp . "$5")
@@ -237,6 +257,22 @@ zfs list $name/$dataset >/dev/null 2>&1 || zfs create $name/$dataset
 EOF
 }
 
+# Create the pool with the root and /home on partition $1, and mount them on $MNT.
+create_root_pool() { # partition
+  local options=()
+  if [[ -n $ENCRYPT ]]; then
+    options=(-O encryption=aes-256-gcm -O keyformat=passphrase
+      -O "keylocation=file://$KEY_FILE")
+  fi
+  zpool create -f -m none -R "$MNT" -o ashift=12 -o autotrim=on "${options[@]}" \
+    -O compression=zstd -O atime=off -O xattr=sa -O acltype=posixacl \
+    "$POOL" "$(stable_name "$1")"
+  [[ -z $ENCRYPT ]] || zfs set keylocation=prompt "$POOL"
+  zfs create -o mountpoint=legacy "$POOL/root"
+  mount -t zfs "$POOL/root" "$MNT"
+  zfs create -o "mountpoint=/$POOL/home" "$POOL/home"
+}
+
 # The disk and the number of partition $1, as arguments for parted.
 partition_location() {
   echo "/dev/$(lsblk -dnro PKNAME "$1") $(cat "/sys/class/block/$(basename "$1")/partition")"
@@ -256,23 +292,25 @@ settle() {
 
 # Erase SYSTEM_DISK and set ESP, ROOT and HOME_PARTITION to its new partitions.
 partition_system_disk() {
-  local end=100% home=()
-  if [[ $HOME_ON == zfs ]]; then
+  local end=100% home=() esp_end=1GiB
+  # With a ZFS root, the ESP also holds the kernels.
+  [[ $ROOT_TYPE != zfs ]] || esp_end=2GiB
+  if [[ $HOME_ON == zfs && $ROOT_TYPE != zfs ]]; then
     end=$((ROOT_GIB + 1))GiB
     home=(mkpart zfs "$end" 100%)
   fi
   parted -s "$SYSTEM_DISK" -- mklabel gpt \
-    mkpart ESP fat32 1MiB 1GiB set 1 esp on \
-    mkpart "$UNFINISHED" 1GiB "$end" "${home[@]}"
+    mkpart ESP fat32 1MiB "$esp_end" set 1 esp on \
+    mkpart "$UNFINISHED" "$esp_end" "$end" "${home[@]}"
   settle
   ESP=$(partition "$SYSTEM_DISK" 1)
   ROOT=$(partition "$SYSTEM_DISK" 2)
-  [[ $HOME_ON != zfs ]] || HOME_PARTITION=$(partition "$SYSTEM_DISK" 3)
+  [[ ${#home[@]} == 0 ]] || HOME_PARTITION=$(partition "$SYSTEM_DISK" 3)
 }
 
 # Set up the disks in plan.sh, erasing what it names, and mount them on $MNT.
 prepare_disks() { # directory with the answers
-  local work=$1 disk device luks='' root esp owner=0 vdevs=()
+  local work=$1 disk device luks='' root esp esp_mount owner=0 vdevs=()
   local SYSTEM_DISK ROOT_GIB ESP ROOT HOME_PARTITION ROOT_TYPE HOME_ON ENCRYPT
   local pbkdf=(--pbkdf pbkdf2)
   local STORAGE_DISKS STORAGE_LAYOUT
@@ -290,14 +328,15 @@ prepare_disks() { # directory with the answers
   else
     name_partition "$ROOT" "$UNFINISHED"
   fi
-  [[ -b $ESP && -b $ROOT && ( $HOME_ON != zfs || -b $HOME_PARTITION ) ]] \
+  [[ -b $ESP && -b $ROOT ]] \
+    && [[ $ROOT_TYPE == zfs || $HOME_ON != zfs || -b $HOME_PARTITION ]] \
     || die "partitions did not appear"
   # An earlier file system can start where a new partition does.
   # shellcheck disable=SC2086  # HOME_PARTITION may be empty
   wipefs -a "$ROOT" $HOME_PARTITION
 
   device=$ROOT
-  if [[ -n $ENCRYPT ]]; then
+  if [[ -n $ENCRYPT && $ROOT_TYPE != zfs ]]; then
     # Argon2id needs much memory for every guess, which makes guessing on graphics
     # cards slow.  GRUB computes it several times slower than Linux.
     [[ $ENCRYPT != strong ]] || pbkdf=(--pbkdf argon2id --pbkdf-memory 524288
@@ -318,10 +357,16 @@ prepare_disks() { # directory with the answers
   # Keep the files of other systems in an existing ESP.
   [[ -z $SYSTEM_DISK && $(blkid -s TYPE -o value "$ESP") == vfat ]] \
     || mkfs.fat -F 32 "$ESP"
-  "mkfs.$ROOT_TYPE" -q -L root "$device"
-  mount "$device" "$MNT"
-  mkdir -p "$MNT/efi" "$MNT/etc/zfs"
-  mount "$ESP" "$MNT/efi"
+  if [[ $ROOT_TYPE == zfs ]]; then
+    create_root_pool "$ROOT"
+    esp_mount=$MNT/boot
+  else
+    "mkfs.$ROOT_TYPE" -q -L root "$device"
+    mount "$device" "$MNT"
+    esp_mount=$MNT/efi
+  fi
+  mkdir -p "$esp_mount" "$MNT/etc/zfs"
+  mount "$ESP" "$esp_mount"
 
   if [[ -n $ENCRYPT ]]; then
     if [[ $ENCRYPT == strong ]]; then
@@ -331,11 +376,13 @@ prepare_disks() { # directory with the answers
     else
       install -m 400 "$KEY_FILE" "$MNT/etc/zfs/passphrase"
     fi
+  fi
+  if [[ -n $ENCRYPT && $ROOT_TYPE != zfs ]]; then
     (cd "$work" && echo key-file.bin | cpio --quiet -oH newc) > "$work/key-file.cpio"
     install -m 000 "$work/key-file.cpio" "$MNT/key-file.cpio"
   fi
 
-  if [[ $HOME_ON == zfs ]]; then
+  if [[ $HOME_ON == zfs && $ROOT_TYPE != zfs ]]; then
     create_pool_later "$POOL" /ssd 0 home "$(stable_name "$HOME_PARTITION")"
   fi
   if ((${#STORAGE_DISKS[@]} > 0)); then
@@ -346,7 +393,7 @@ prepare_disks() { # directory with the answers
     create_pool_later "$STORAGE" /storage "$owner" '' "${vdevs[@]}"
   fi
 
-  [[ -z $ENCRYPT ]] || luks=$(cryptsetup luksUUID "$ROOT")
+  [[ -z $ENCRYPT || $ROOT_TYPE == zfs ]] || luks=$(cryptsetup luksUUID "$ROOT")
   root=$(blkid -s UUID -o value "$device")
   esp=$(blkid -s UUID -o value "$ESP")
   write_configuration "$work/settings.scm" "$MNT/etc/config.scm" \
@@ -376,12 +423,21 @@ unfinished_partition() {
 
 # Mount the disks of an interrupted installation again.
 reopen_disks() {
-  local attempt device passphrase esp
+  local attempt device passphrase esp esp_mount=$MNT/efi
   device=$(unfinished_partition)
   [[ -n $device ]] || die "found no interrupted installation"
   # After a failed attempt, they can still be mounted.
   release_disks || die "$MNT is in use; restart and try again"
-  if cryptsetup isLuks "$device"; then
+  if [[ $(blkid -s TYPE -o value "$device") == zfs_member ]]; then
+    load_zfs || die "could not build ZFS"
+    zpool import -f -N -R "$MNT" -d "$device" "$POOL"
+    # This asks for the passphrase.
+    [[ $(zfs get -H -o value keystatus "$POOL") != unavailable ]] \
+      || zfs load-key "$POOL"
+    mount -t zfs "$POOL/root" "$MNT"
+    zfs mount "$POOL/home"
+    esp_mount=$MNT/boot
+  elif cryptsetup isLuks "$device"; then
     if [[ ! -e /dev/mapper/$MAPPED ]]; then
       for attempt in 1 2 3; do
         read -rsp "Disk passphrase: " passphrase; echo
@@ -392,18 +448,20 @@ reopen_disks() {
     fi
     device=/dev/mapper/$MAPPED
   fi
-  mount "$device" "$MNT"
+  [[ $esp_mount == "$MNT/boot" ]] || mount "$device" "$MNT"
   if [[ ! -e $MNT/etc/shadow || ! -e $MNT/etc/config.scm ]]; then
     release_disks || true
     die "that installation stopped while preparing the disks; start again without --resume"
   fi
   esp=$(sed -n 's/^ *(*(esp \. "\(.*\)").*/\1/p' "$MNT/etc/config.scm")
-  mount "/dev/disk/by-uuid/$esp" "$MNT/efi"
+  mount "/dev/disk/by-uuid/$esp" "$esp_mount"
 }
 
 release_disks() {
   sync
   ! mountpoint -q "$MNT" || umount -R "$MNT" || return 1
+  # Only if this installer has it imported: the live system imports no pools.
+  ! zpool list "$POOL" >/dev/null 2>&1 || zpool export "$POOL" || return 1
   [[ ! -e /dev/mapper/$MAPPED ]] || cryptsetup close "$MAPPED"
 }
 
@@ -516,7 +574,10 @@ clean_up() {
 
 finish() {
   local answer unlock=''
-  [[ ! -e $MNT/key-file.cpio ]] || unlock=" and enter the disk passphrase"
+  if [[ -e $MNT/key-file.cpio ]] \
+    || [[ $(zfs get -H -o value encryption "$POOL" 2>/dev/null) == aes* ]]; then
+    unlock=" and enter the disk passphrase"
+  fi
   rm -rf "$MNT/tmp/guix-inst"
   if [[ -z $UNATTENDED && -e $MNT/etc/zfs/key ]]; then
     step "Saving the key of the ZFS pools"
@@ -562,8 +623,8 @@ main() {
   fi
 
   if [[ -n $resume ]]; then
-    reopen_disks
     check_servers || die "cannot reach the download servers; check the network"
+    reopen_disks
   else
     check_free
     # The live system runs from RAM: the secrets do not reach a disk.
@@ -581,6 +642,9 @@ main() {
       step "Dry run: this would be installed"
       cat "$WORK/plan.sh" "$WORK/settings.scm"
       return
+    fi
+    if grep -qx ROOT_TYPE=zfs "$WORK/plan.sh"; then
+      load_zfs || die "could not build ZFS; no disk was changed"
     fi
     PREPARING=yes
     prepare_disks "$WORK"

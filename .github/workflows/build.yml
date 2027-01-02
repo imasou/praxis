@@ -8,14 +8,10 @@ on:
   push:
     branches: [main]
     paths: ['**.scm', .guix-channel, install.sh, 'installer/**', 'tests/**', '.github/**',
-            '!zfs-root/**', '!.github/workflows/zfs-root.yml',
-            '!modules/praxis/zfs-root.scm',
-            '!modules/gnu/bootloader/boot-partition.scm']
+            '!zfs-root/**', '!.github/workflows/zfs-root.yml']
   pull_request:
     paths: ['**.scm', .guix-channel, install.sh, 'installer/**', 'tests/**', '.github/**',
-            '!zfs-root/**', '!.github/workflows/zfs-root.yml',
-            '!modules/praxis/zfs-root.scm',
-            '!modules/gnu/bootloader/boot-partition.scm']
+            '!zfs-root/**', '!.github/workflows/zfs-root.yml']
   workflow_dispatch:
     inputs:
       save-iso:
@@ -283,7 +279,7 @@ jobs:
           }
           if [[ $NAME == 'live ISO' ]]; then
             LIVE_ISO=$PWD/result try netboot-result netboot
-            try result whole-disk beside
+            try result whole-disk beside zfs-root
           else
             # Download the driver from NVIDIA, like the user has to.
             read -r hash url < provided

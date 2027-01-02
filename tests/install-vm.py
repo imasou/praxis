@@ -12,6 +12,8 @@ whole-disk  Fill in the menu on the console, without installing.  Then run
             ZFS pools.
 beside      Install into an existing partition, next to another system, without
             encryption and ZFS, and start glasses with startx.
+zfs-root    Install with the root on ZFS, which is experimental.  Cut the power
+            during the installation and continue it, and start the system twice.
 offline     Install the NVIDIA driver from the offline ISO, without a network.
             NVIDIA_INSTALLER must name the file that the offline ISO asks for.
 netboot     Start the netboot ISO, and let it load the live ISO named by LIVE_ISO
@@ -345,15 +347,7 @@ def install_whole_disk(*arguments):
     live = scenario.boot_live("live")
     use_menu(live)
     live.run("test -z \"$(lsblk -nro FSTYPE /dev/vda | tr -d '[:space:]')\"")
-    live.run(f"(({INSTALL} {options('answers')} > /root/install.log 2>&1; "
-             "touch /root/ended) &)")
-    # Cut the power once some downloads are finished.
-    live.run("until test $(ls /mnt/tmp/guix-inst/store 2>/dev/null | wc -l) "
-             "-gt 300 -o -e /root/ended; do sleep 5; done; "
-             "tail -n 20 /root/install.log; test ! -e /root/ended",
-             3600)
-    live.process.kill()
-    live.process.wait()
+    cut_power_while_installing(live, "answers")
 
     live = scenario.boot_live("live-resumed")
     live.run(f"{INSTALL} --resume <<< '{PASSPHRASE}' 2>&1 | cat; "
@@ -410,6 +404,44 @@ def install_whole_disk(*arguments):
     system.run("grep kept /storage/file")   # after a power cut
     system.run("herd status")
     system.restart()
+
+
+def cut_power_while_installing(live, answers):
+    """Install with the answers of ANSWERS, and stop the machine once some
+    downloads are finished."""
+    live.run(f"(({INSTALL} {options(answers)} > /root/install.log 2>&1; "
+             "touch /root/ended) &)")
+    live.run("until test $(ls /mnt/tmp/guix-inst/store 2>/dev/null | wc -l) "
+             "-gt 300 -o -e /root/ended; do sleep 5; done; "
+             "tail -n 20 /root/install.log; test ! -e /root/ended",
+             3600)
+    live.process.kill()
+    live.process.wait()
+
+
+def install_zfs_root(*arguments):
+    """Encrypted, with the root on ZFS, with a power cut."""
+    scenario = Scenario(*arguments, ("80G",))
+    cut_power_while_installing(scenario.boot_live("live"), "answers-zfs")
+
+    live = scenario.boot_live("live-resumed")
+    live.run(f"{INSTALL} --resume <<< '{PASSPHRASE}' 2>&1 | cat; "
+             "test ${PIPESTATUS[0]} = 0", 3 * 3600)
+    live.run("lsblk -nro PARTLABEL | grep guix-root && ! zpool list ssd")
+    live.restart()
+
+    for name in "first-boot", "second-boot":
+        system = scenario.boot(name, PASSPHRASE)
+        system.run("test $(findmnt -no SOURCE /) = ssd/root")
+        system.run("test $(findmnt -no FSTYPE /home) = zfs")
+        system.run("test $(findmnt -no FSTYPE /boot) = vfat")
+        system.run("test $(zfs get -Ho value keyformat ssd) = passphrase")
+        system.run("zpool status -x | grep 'all pools are healthy'")
+        check_system(system)
+        if name == "first-boot":
+            system.run(f"echo kept > /home/{USER}/file")
+        system.run(f"grep kept /home/{USER}/file")
+        system.restart()
 
 
 def install_beside(*arguments):
@@ -520,7 +552,8 @@ def netboot(iso, code, variables, work):
 
 def main(iso, code, variables, work, *names):
     scenarios = {"whole-disk": install_whole_disk, "beside": install_beside,
-                 "offline": install_offline, "netboot": netboot}
+                 "zfs-root": install_zfs_root, "offline": install_offline,
+                 "netboot": netboot}
     failed = []
     for name in names:
         print(f"=== {name}", flush=True)

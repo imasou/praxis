@@ -361,7 +361,8 @@ static const char *disks_text(void)
     if (!disk)
         return "not chosen";
     return format("%s%s%s", disk,
-                  answers.keep_partitions || same(answers.home, "root") ? ""
+                  answers.keep_partitions || same(answers.home, "root")
+                  || zfs_root() ? ""
                   : format(", %ld GiB for the system", answers.root_size),
                   !storage->count ? ""
                   : storage->count == 1 ? format("; storage: %s", storage->at[0])
@@ -373,8 +374,11 @@ static void configure_file_systems(void)
 {
     static const char title[] = "File systems";
     const char *type = answers.root_type, *home = answers.home;
-    if (!choose_answer(title, "File system of the system:", "root-type", &type)
-        || !choose_answer(title, "Where to put /home:", "home", &home))
+    if (!choose_answer(title, "File system of the system:", "root-type", &type))
+        return;
+    if (same(type, "zfs"))
+        home = "zfs";
+    else if (!choose_answer(title, "Where to put /home:", "home", &home))
         return;
     answers.root_type = type;
     if (same(home, answers.home))
@@ -877,7 +881,8 @@ bool main_menu(void)
             [KEYBOARD] = { "Keyboard", keyboard_text() },
             [NETWORK] = { "Network", "" },
             [DISKS] = { "Disks", disks_text(), .warn = no_disk, .gap = true },
-            [FILE_SYSTEMS] = { "File systems", format(
+            [FILE_SYSTEMS] = { "File systems", zfs_root()
+                ? "zfs, experimental" : format(
                 "%s%s", answers.root_type, same(answers.home, "zfs")
                 ? ", ZFS for /home" : "") },
             [ENCRYPTION] = { "Encryption", no_passphrase ? "passphrase not set"

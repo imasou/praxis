@@ -166,6 +166,7 @@ extern bool offline;                    /* this is the offline ISO */
 void set_defaults(void);
 const Choice *choices(const char *kind, int *count);
 int storage_layouts(int disks, Item *items);
+bool zfs_root(void);
 bool encrypted(void);
 const char *password_of(const char *user);
 void set_password(const char *user, const char *hash);
