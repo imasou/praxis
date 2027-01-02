@@ -279,7 +279,7 @@ jobs:
           }
           if [[ $NAME == 'live ISO' ]]; then
             LIVE_ISO=$PWD/result try netboot-result netboot
-            try result whole-disk beside zfs-root
+            try result zfs-root whole-disk beside
           else
             # Download the driver from NVIDIA, like the user has to.
             read -r hash url < provided

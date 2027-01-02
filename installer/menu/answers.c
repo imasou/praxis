@@ -429,7 +429,7 @@ static void check_system_disk(List *problems, const Devices *disks)
     } else if (!disk) {
         append(problems, format("The system disk %s is missing or in use.",
                                 answers.system_disk));
-    } else if (same(answers.home, "root")) { /* the system fills the disk */
+    } else if (same(answers.home, "root") || zfs_root()) { /* fills the disk */
         if (disk->gib < MINIMUM_ROOT + 1)
             append(problems, format("The system disk needs at least %d GiB.",
                                     MINIMUM_ROOT + 1));

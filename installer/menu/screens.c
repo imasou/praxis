@@ -222,7 +222,7 @@ static void erase_disk(void)
 {
     Devices all = list_devices(), disks = disks_of(&all);
     Item *items = device_items(&all, &disks);
-    bool zfs_home = same(answers.home, "zfs");
+    bool zfs_home = same(answers.home, "zfs") && !zfs_root();
     long needed = MINIMUM_ROOT + 1 + (zfs_home ? MINIMUM_HOME : 0);
     long size = answers.root_size;
     const Device *current = find_device(&disks, answers.system_disk);
