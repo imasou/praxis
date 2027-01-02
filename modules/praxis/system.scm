@@ -602,7 +602,11 @@ installer writes.  See examples/config.scm."
                ;; before it creates the home directories, but for this one.
                (dependencies %home-file-systems)))
        %home-file-systems
-       %base-file-systems))
+       ;; linux-hardened does not let debugfs be mounted, and nothing else
+       ;; would start after that failure.
+       (if (string=? "linux-hardened" (setting 'kernel "linux-lts"))
+           (delete %debug-file-system %base-file-systems)
+           %base-file-systems)))
 
      (users (append %users %base-user-accounts))
      (skeletons %skeletons)
