@@ -328,8 +328,8 @@ prepare_disks() { # directory with the answers
   else
     name_partition "$ROOT" "$UNFINISHED"
   fi
-  [[ -b $ESP && -b $ROOT ]] \
-    && [[ $ROOT_TYPE == zfs || $HOME_ON != zfs || -b $HOME_PARTITION ]] \
+  [[ -b $ESP && -b $ROOT ]] || die "partitions did not appear"
+  [[ $ROOT_TYPE == zfs || $HOME_ON != zfs || -b $HOME_PARTITION ]] \
     || die "partitions did not appear"
   # An earlier file system can start where a new partition does.
   # shellcheck disable=SC2086  # HOME_PARTITION may be empty
