@@ -1,8 +1,9 @@
 # Root on ZFS (experimental)
 
 Starts Guix System from an encrypted ZFS dataset, with official Guix and its `zfs`
-package. The installer does not use this: its default is still an ext4 root with
-ZFS for the other data. Do not use it on a computer whose data you need.
+package. The installer offers it as an experimental choice: its default is still
+an ext4 root with ZFS for the other data. Do not use it on a computer whose data
+you need.
 
 ## How it works
 
@@ -23,7 +24,7 @@ is the GRUB wrapper, which does not depend on ZFS.
 
 ## Installing
 
-You need a system with ZFS to install from. The installer ISOs have none, because
+The installer does this when you choose `zfs` under File systems. By hand, you need a system with ZFS to install from. The installer ISOs have none, because
 ZFS modules cannot be shared freely. `test.py` has the exact commands. In short:
 
 1. Create a FAT partition for `/boot`, of 1 GiB or more, and one for the pool.

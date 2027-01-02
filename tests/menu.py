@@ -289,7 +289,7 @@ method=auto
 
     def test_example_answers(self):
         """The other files of answers have no problem but their disks."""
-        for name in "answers-beside", "answers-offline":
+        for name in "answers-beside", "answers-offline", "answers-zfs":
             with open(f"{HERE}/{name}.scm", encoding="utf-8") as file:
                 text = file.read().replace("/dev/vda3", "/dev/tstd3")
             text = text.replace("/dev/vda1", "/dev/tstd1")
@@ -331,6 +331,17 @@ method=auto
         self.check(1, "storage-layout", '"raidz1"')
         # Without ZFS, the size of the system partition does not matter.
         self.check(0, home='"root"', root_size=90)
+
+    def test_zfs_root(self):
+        def zfs(count, **changes):
+            self.check(count, root_type='"zfs"', **{"encryption": '"standard"', **changes})
+        zfs(0)
+        zfs(0, root_size=150)           # /home shares the pool with the system
+        zfs(0, encryption='"none"')
+        zfs(1, encryption='"strong"')
+        zfs(1, home='"root"')
+        zfs(1, system_disk="#f", partitions='((esp . "/dev/tstd1") '
+            '(root . "/dev/tstd2") (home . "/dev/tstd3"))')
 
     def test_links_to_disks(self):
         machine = self.machine([line.replace("/dev/tsta", "/dev/null")

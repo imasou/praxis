@@ -130,13 +130,26 @@ of ext4, `/home` without ZFS, and no encryption.
 | System disk, the rest | ZFS pool `ssd`, encrypted | `/home` |
 | Other disks, if any | ZFS pool `storage`, encrypted | `/storage` |
 
-Guix cannot boot from ZFS yet, so the system is on ext4 and Guix's own
+Guix cannot boot from ZFS by itself, so the system is on ext4 and Guix's own
 generations take the place of snapshots there. GRUB asks for the passphrase
 once. The key for the pools is in `/etc/zfs/passphrase` on the encrypted root,
 and is the same passphrase, so the pools can also be unlocked on another
 machine. If a pool is missing, the system still boots, without its files. The
 disks also pass on which blocks are unused (TRIM), which keeps SSDs fast but
 shows roughly how full an encrypted disk is.
+
+### ZFS for the system (experimental)
+
+The installer can also put the system on ZFS, with the code in
+[`zfs-root`](zfs-root/README.md). Do not use it on a computer whose data you
+need.
+
+- It takes a whole disk: a 2 GiB FAT partition on `/boot` with GRUB and the
+  kernels, and one pool `ssd` with `/` and `/home`.
+- The passphrase is typed with the US layout. There is no "strong" encryption, and
+  without encryption it is not asked for.
+- The installer first builds ZFS in memory, which takes longer and needs a few GiB
+  of it. The offline ISO does not offer it.
 
 With strong encryption, the passphrase uses Argon2id instead of PBKDF2, which
 makes each guess need 512 MiB of memory. ZFS only has PBKDF2, so its pools get a

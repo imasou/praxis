@@ -329,6 +329,11 @@ static bool is_hash(const char *hash)
     return matches("^\\$[A-Za-z0-9./$]+$", hash);
 }
 
+bool zfs_root(void)
+{
+    return same(answers.root_type, "zfs");
+}
+
 bool encrypted(void)
 {
     return !same(answers.encryption, "none");
@@ -424,7 +429,7 @@ static void check_system_disk(List *problems, const Devices *disks)
     } else if (!disk) {
         append(problems, format("The system disk %s is missing or in use.",
                                 answers.system_disk));
-    } else if (same(answers.home, "root")) { /* the system fills the disk */
+    } else if (same(answers.home, "root") || zfs_root()) { /* fills the disk */
         if (disk->gib < MINIMUM_ROOT + 1)
             append(problems, format("The system disk needs at least %d GiB.",
                                     MINIMUM_ROOT + 1));
@@ -493,6 +498,14 @@ List problems(void)
     else
         check_system_disk(&problems, &disks);
     check_storage(&problems, &disks);
+    if (zfs_root() && answers.keep_partitions)
+        append(&problems, "ZFS for the system needs a whole disk: choose Erase "
+               "under Disks.");
+    if (zfs_root() && !same(answers.home, "zfs"))
+        append(&problems, "With ZFS for the system, /home is on ZFS too.");
+    if (zfs_root() && same(answers.encryption, "strong"))
+        append(&problems, "ZFS for the system has no strong encryption: choose "
+               "standard or none.");
     if (encrypted() && passphrase_complaint(answers.passphrase))
         append(&problems, "Set the disk passphrase.");
     if (host_name_complaint(answers.host_name))

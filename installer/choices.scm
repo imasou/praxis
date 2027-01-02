@@ -21,7 +21,9 @@
             %desktop-table))
     ("root-type"
      ("ext4" "simple and well tested")
-     ("btrfs" "compresses files"))
+     ("btrfs" "compresses files")
+     ;; ZFS is compiled before the installation.
+     ("zfs" "experimental: the system on ZFS too; takes longer" network))
     ("home"
      ("zfs" "own ZFS pool: compression, checksums and snapshots")
      ("root" "in the system partition, without ZFS"))

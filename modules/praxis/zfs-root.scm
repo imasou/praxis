@@ -250,10 +250,11 @@ system, whose initrd uses DATASET as the root file system."
                                   "unmount" "-a")
                          #t)))))))
 
-(define* (zfs-root-operating-system os dataset #:key boot)
+(define* (zfs-root-operating-system os dataset #:key boot (boot-dependencies '()))
   "Return a version of OS with its root on DATASET, a ZFS dataset with
 mountpoint=legacy, and with BOOT, the device of a FAT partition, on /boot.  OS
-must use GRUB for UEFI.  Datasets with another mount point are mounted as well."
+must use GRUB for UEFI.  Datasets with another mount point are mounted as well.
+Home directories are created after BOOT-DEPENDENCIES."
   (operating-system
     (inherit os)
     (kernel-loadable-modules
@@ -286,7 +287,7 @@ must use GRUB for UEFI.  Datasets with another mount point are mounted as well."
               (flags '(no-suid no-dev no-exec))
               (options "umask=0077")
               ;; Not its device, but this makes Guix wait for the datasets.
-              (dependencies (list zfs-datasets)))
+              (dependencies (cons zfs-datasets boot-dependencies)))
             (remove (lambda (fs)
                       (member (file-system-mount-point fs) '("/" "/boot")))
                     (operating-system-file-systems os))))
