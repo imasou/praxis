@@ -175,6 +175,9 @@ own sandbox, such as Chromium and Flatpak, need them, and so does
 `guix shell --container`. The `gaming` feature allows them for all users, because
 Steam needs them.
 
+That kernel also turns debugfs off, so the system does not mount
+`/sys/kernel/debug`, and tools that read it do not work.
+
 ## Installing
 
 Get the live ISO, boot it, and follow the menu. See [INSTALL.md](INSTALL.md).
